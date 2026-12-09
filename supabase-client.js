@@ -52,6 +52,10 @@
     },
 
     canUserPublish(user) {
+      return this.isUserAllowedToLogin(user);
+    },
+
+    canUserDirectPublish(user) {
       if (!user || user.role === 'system') return false;
       return user.role === 'admin' || user.role === 'coadmin' || user.status === 'approved';
     },

@@ -8,14 +8,14 @@
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" defer></script>
-  <script src="supabase-client.js?v=7" defer></script>
+  <script src="supabase-client.js?v=8" defer></script>
   <script src="avatar-art.js?v=3" defer></script>
   <script src="avatar-art-hair.js?v=3" defer></script>
   <script src="avatar-art-outfit.js?v=3" defer></script>
   <script src="avatar-art-extra.js?v=3" defer></script>
   <script src="avatar.js?v=5" defer></script>
   <script src="parser.js" defer></script>
-  <script src="app.js?v=14" defer></script>
+  <script src="app.js?v=15" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -456,7 +456,12 @@ D. Hải Phòng</pre>
               <input type="checkbox" id="toggle-require-approval" checked />
               <span>🔐 Bật duyệt tài khoản mới (tắt để tự động vào web ngay)</span>
             </label>
-            <button type="button" id="btn-approve-all-quizzes" class="btn btn-primary btn-sm">
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btn-approve-all-users" class="btn btn-primary btn-sm">
+              ✓ Duyệt tất cả thành viên (<span id="pending-users-count">0</span>)
+            </button>
+            <button type="button" id="btn-approve-all-quizzes" class="btn btn-secondary btn-sm">
               ✓ Duyệt tất cả bài lên kho (<span id="pending-quizzes-count">0</span>)
             </button>
           </div>
