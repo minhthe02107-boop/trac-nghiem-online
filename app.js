@@ -158,6 +158,8 @@
     checked: [],
     currentIndex: 0,
     currentPage: 0,
+    pageSize: 1,
+    pages: [],
     instantFeedback: true,
     isFinalSubmitted: false,
     reviewFilter: 'all',
@@ -234,13 +236,23 @@
       openAuthModal('login', 'Vui lòng đăng nhập hoặc đăng ký để tải file lên.');
       return;
     }
+    state.lastUploadedFile = file;
     const errBox = $('parse-error');
+    const progBox = $('ai-upload-progress');
+    const sumBox = $('ai-scan-summary');
     errBox.classList.add('hidden');
     errBox.textContent = '';
+    if (progBox) progBox.classList.add('hidden');
+    if (sumBox) sumBox.classList.add('hidden');
 
+    const useAiScan = Boolean($('opt-ai-scan-upload')?.checked);
     try {
-      const result = await window.parseQuizFile(file);
+      const result = useAiScan ? await aiScanQuizFile(file) : await window.parseQuizFile(file);
       loadBank(result.questions, result.meta);
+      if (result.aiSummary && sumBox) {
+        sumBox.textContent = `✨ AI đã quét sơ bộ xong: ${result.aiSummary}`;
+        sumBox.classList.remove('hidden');
+      }
       if (window.QuizDB) {
         window.QuizDB.saveUserUpload({
           username: state.currentUser.username,
@@ -254,7 +266,147 @@
     } catch (err) {
       errBox.textContent = err.message || 'Không thể đọc file này.';
       errBox.classList.remove('hidden');
+    } finally {
+      if (progBox) progBox.classList.add('hidden');
     }
+  }
+
+  function findActiveAiCredentials() {
+    const order = [currentAiProvider, 'gemini', 'openai', 'claude'];
+    const seen = new Set();
+    for (const p of order) {
+      if (!p || seen.has(p) || !AI_PROVIDERS[p]) continue;
+      seen.add(p);
+      const k = (localStorage.getItem(AI_PROVIDERS[p].storageKey) || '').trim();
+      if (k) return { provider: p, key: k, info: AI_PROVIDERS[p] };
+    }
+    return null;
+  }
+
+  function splitTextIntoChunks(text, maxChars = 15000) {
+    if (text.length <= maxChars) return [text];
+    const chunks = [];
+    const lines = text.split(/\r?\n/);
+    let buf = '';
+    for (const line of lines) {
+      if (buf.length + line.length + 1 > maxChars && buf.length > 0) {
+        chunks.push(buf);
+        buf = line;
+      } else {
+        buf = buf ? `${buf}\n${line}` : line;
+      }
+    }
+    if (buf.trim()) chunks.push(buf);
+    return chunks;
+  }
+
+  function extractJsonObject(raw) {
+    const cleaned = String(raw || '')
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+      throw new Error('AI không trả về dữ liệu JSON hợp lệ.');
+    }
+    return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+  }
+
+  async function aiScanQuizFile(file) {
+    const creds = findActiveAiCredentials();
+    if (!creds) {
+      openGeminiDrawer(0);
+      showGeminiStatus('Vui lòng nhập API Key (Gemini / ChatGPT / Claude) để dùng tính năng AI quét file.', true);
+      throw new Error('Chưa có API Key AI. Hãy nhập API Key trong cửa sổ ✨ Hỏi AI rồi tải lại file.');
+    }
+    if (typeof window.extractRawQuizText !== 'function') {
+      throw new Error('Thiếu bộ trích xuất văn bản cho AI.');
+    }
+
+    const progBox = $('ai-upload-progress');
+    const setProg = (msg) => {
+      if (progBox) {
+        progBox.textContent = msg;
+        progBox.classList.remove('hidden');
+      }
+    };
+
+    setProg(`⏳ Đang trích xuất văn bản từ "${file.name}"...`);
+    const rawText = (await window.extractRawQuizText(file)).trim();
+    if (!rawText) throw new Error('File không có nội dung văn bản để AI quét.');
+
+    const chunks = splitTextIntoChunks(rawText, 15000);
+    const allQuestions = [];
+    const summaries = [];
+
+    for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
+      setProg(`✨ ${creds.info.name} đang quét sơ bộ đề & tách câu tình huống (phần ${cIdx + 1}/${chunks.length})...`);
+      const prompt = `Bạn là bộ phân tích đề trắc nghiệm thông minh. Hãy quét toàn bộ văn bản đề thi sau và trả về DUY NHẤT 1 JSON hợp lệ (không thêm lời giải thích bên ngoài JSON) theo đúng cấu trúc:
+{
+  "summary": "Tóm tắt ngắn gọn số câu lẻ và số bộ tình huống tìm thấy",
+  "questions": [
+    {
+      "question": "Nội dung câu hỏi (không kèm chữ Câu 1:)",
+      "options": ["Phương án A", "Phương án B", "Phương án C", "Phương án D"],
+      "correctIndex": 0,
+      "explanation": "Giải thích ngắn nếu có, không thì chuỗi rỗng",
+      "groupId": "th1 hoặc null nếu là câu lẻ",
+      "groupTitle": "Tên tình huống/chủ đề (ví dụ: Tình huống 1) hoặc chuỗi rỗng",
+      "groupPassage": "Toàn bộ nội dung đoạn tình huống/dữ kiện dùng chung cho nhóm câu này, hoặc chuỗi rỗng nếu là câu lẻ"
+    }
+  ]
+}
+Quy tắc bắt buộc:
+- Nếu có đoạn tình huống/chủ đề/đoạn văn dùng chung cho nhiều câu liên tiếp, TẤT CẢ các câu thuộc tình huống đó phải có CÙNG groupId (ví dụ "c${cIdx}_th1"), có đủ groupTitle và groupPassage nguyên vẹn.
+- Câu hỏi riêng lẻ để groupId = null, groupTitle = "", groupPassage = "".
+- correctIndex là chỉ số 0-based (0=A, 1=B, 2=C, 3=D). Nếu đề có sẵn đáp án đúng thì lấy đúng theo đề; nếu đề không đánh dấu đáp án thì tự xác định đáp án đúng chính xác nhất.
+- Không bỏ sót câu hỏi nào trong đoạn văn bản dưới đây:
+
+--- NỘI DUNG FILE ---
+${chunks[cIdx]}`;
+
+      const reply = await callAiProvider(creds.provider, creds.key, prompt);
+      const parsed = extractJsonObject(reply);
+      if (parsed.summary) summaries.push(parsed.summary);
+      if (Array.isArray(parsed.questions)) {
+        parsed.questions.forEach((q) => {
+          if (!q || !q.question || !Array.isArray(q.options) || q.options.length < 2) return;
+          const ci = typeof q.correctIndex === 'number' && q.correctIndex >= 0 && q.correctIndex < q.options.length ? q.correctIndex : null;
+          allQuestions.push({
+            id: allQuestions.length + 1,
+            originalNumber: allQuestions.length + 1,
+            question: String(q.question).trim(),
+            options: q.options.map((o) => String(o).trim()),
+            correctIndex: ci,
+            explanation: String(q.explanation || '').trim(),
+            detectionMethod: ci !== null ? `ai:${creds.provider}` : 'none',
+            groupId: q.groupId ? `${cIdx}_${q.groupId}` : null,
+            groupTitle: q.groupTitle ? String(q.groupTitle).trim() : '',
+            groupPassage: q.groupPassage ? String(q.groupPassage).trim() : '',
+          });
+        });
+      }
+    }
+
+    if (allQuestions.length === 0) {
+      throw new Error('AI không tìm thấy câu hỏi trắc nghiệm nào trong file này.');
+    }
+
+    const detectedCount = allQuestions.filter((q) => q.correctIndex !== null).length;
+    const groupCount = new Set(allQuestions.map((q) => q.groupId).filter(Boolean)).size;
+    return {
+      questions: allQuestions,
+      aiSummary: summaries.join(' • ') || `${allQuestions.length} câu (${groupCount} bộ tình huống, ${detectedCount}/${allQuestions.length} câu có đáp án)`,
+      meta: {
+        fileName: file.name || 'ai-quiz',
+        sourceType: `AI (${creds.info.name})`,
+        total: allQuestions.length,
+        detectedCount,
+        missingCount: allQuestions.length - detectedCount,
+        scenarioGroupCount: groupCount,
+      },
+    };
   }
 
   function loadBank(questions, meta) {
@@ -272,7 +424,10 @@
     $('config-panel').classList.remove('hidden');
     $('file-type-badge').textContent = (meta.sourceType || 'FILE').toUpperCase();
     $('file-name-display').textContent = meta.fileName;
-    $('file-stats-display').textContent = `Tổng ${total} câu hỏi • Đã tự nhận diện đáp án: ${detected}/${total} câu`;
+    const groupCount = new Set(bank.map((q) => q.groupId).filter(Boolean)).size;
+    $('file-stats-display').textContent =
+      `Tổng ${total} câu hỏi • Đã tự nhận diện đáp án: ${detected}/${total} câu` +
+      (groupCount > 0 ? ` • 📖 ${groupCount} bộ câu tình huống` : '');
 
     const titleInput = $('publish-title-input');
     if (titleInput) {
@@ -284,6 +439,11 @@
     }
     const pubStatus = $('publish-status');
     if (pubStatus) pubStatus.classList.add('hidden');
+
+    const rescanBtn = $('btn-ai-rescan-file');
+    if (rescanBtn) {
+      rescanBtn.classList.toggle('hidden', !state.lastUploadedFile);
+    }
 
     const warn = $('missing-warning');
     if (missing > 0) {
@@ -339,19 +499,6 @@
     range.value = targetCount;
     numInput.value = targetCount;
     $('question-count-label').textContent = targetCount;
-
-    const presets = [5, 10, 20, 30, 50].filter((n) => n < rangeTotal);
-    presets.push(rangeTotal);
-    const pillsEl = $('preset-pills');
-    pillsEl.innerHTML = '';
-    presets.forEach((n) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'pill-btn' + (n === targetCount ? ' active' : '');
-      btn.textContent = n === rangeTotal ? `Tất cả (${n})` : `${n} câu`;
-      btn.addEventListener('click', () => setQuestionCount(n));
-      pillsEl.appendChild(btn);
-    });
   }
 
   function setQuestionCount(val) {
@@ -360,17 +507,73 @@
     $('question-count-range').value = clamped;
     $('question-count-input').value = clamped;
     $('question-count-label').textContent = clamped;
+  }
 
-    document.querySelectorAll('#preset-pills .pill-btn').forEach((btn) => {
-      const isAll = btn.textContent.startsWith('Tất cả');
-      const num = isAll ? rangeTotal : parseInt(btn.textContent, 10);
-      btn.classList.toggle('active', num === clamped);
+  function setPageSize(val) {
+    const clamped = Math.max(1, Math.min(5, Number(val) || 1));
+    state.pageSize = clamped;
+    if ($('page-size-label')) $('page-size-label').textContent = clamped;
+    document.querySelectorAll('#page-size-pills [data-page-size]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.pageSize) === clamped);
     });
+  }
+
+  function groupQuestionsIntoUnits(questions) {
+    const units = [];
+    for (let i = 0; i < questions.length; i++) {
+      const q = questions[i];
+      const prevUnit = units.length > 0 ? units[units.length - 1] : null;
+      if (q.groupId && prevUnit && prevUnit[0].groupId === q.groupId) {
+        prevUnit.push(q);
+      } else {
+        units.push([q]);
+      }
+    }
+    return units;
+  }
+
+  function buildSessionPages(questions, pageSize = 1) {
+    const pages = [];
+    const safeSize = Math.max(1, Math.min(5, Number(pageSize) || 1));
+    const units = groupQuestionsIntoUnits(questions);
+    let idxCursor = 0;
+    let normalBuf = [];
+
+    const flushNormal = () => {
+      if (normalBuf.length > 0) {
+        pages.push({ isScenario: false, indices: normalBuf });
+        normalBuf = [];
+      }
+    };
+
+    units.forEach((unit) => {
+      const unitIndices = unit.map(() => idxCursor++);
+      const isScenarioUnit = Boolean(unit[0].groupId || unit[0].groupPassage || unit.length > 1);
+      if (isScenarioUnit) {
+        flushNormal();
+        pages.push({
+          isScenario: true,
+          groupTitle: unit[0].groupTitle || 'Bộ câu hỏi tình huống',
+          groupPassage: unit[0].groupPassage || '',
+          indices: unitIndices,
+        });
+      } else {
+        normalBuf.push(unitIndices[0]);
+        if (normalBuf.length >= safeSize) {
+          flushNormal();
+        }
+      }
+    });
+    flushNormal();
+    return pages.length ? pages : [{ isScenario: false, indices: [] }];
   }
 
   function initConfigControls() {
     $('question-count-range').addEventListener('input', (e) => setQuestionCount(e.target.value));
     $('question-count-input').addEventListener('input', (e) => setQuestionCount(e.target.value));
+    document.querySelectorAll('#page-size-pills [data-page-size]').forEach((btn) => {
+      btn.addEventListener('click', () => setPageSize(btn.dataset.pageSize));
+    });
     if ($('question-from-input')) {
       $('question-from-input').addEventListener('change', () => syncRangeAndCount(true));
     }
@@ -386,6 +589,34 @@
       });
     }
     $('btn-start-quiz').addEventListener('click', startNewQuiz);
+
+    if ($('btn-ai-rescan-file')) {
+      $('btn-ai-rescan-file').addEventListener('click', async () => {
+        if (!state.lastUploadedFile) return;
+        const btn = $('btn-ai-rescan-file');
+        const errBox = $('parse-error');
+        const sumBox = $('ai-scan-summary');
+        errBox.classList.add('hidden');
+        if (sumBox) sumBox.classList.add('hidden');
+        btn.disabled = true;
+        btn.textContent = '⏳ AI đang quét...';
+        try {
+          const result = await aiScanQuizFile(state.lastUploadedFile);
+          loadBank(result.questions, result.meta);
+          if (result.aiSummary && sumBox) {
+            sumBox.textContent = `✨ AI đã quét sơ bộ xong: ${result.aiSummary}`;
+            sumBox.classList.remove('hidden');
+          }
+        } catch (err) {
+          errBox.textContent = err.message || 'Lỗi khi AI quét file.';
+          errBox.classList.remove('hidden');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '✨ AI quét lại file (tách tình huống)';
+          if ($('ai-upload-progress')) $('ai-upload-progress').classList.add('hidden');
+        }
+      });
+    }
   }
 
   function startNewQuiz() {
@@ -395,11 +626,27 @@
     const shuffleO = $('opt-shuffle-options').checked;
     const instantFeedback = $('opt-instant-feedback')?.checked ?? true;
 
-    let pool = state.bank.slice(from - 1, to).map((q) => ({ ...q, options: [...q.options] }));
+    const sliced = state.bank.slice(from - 1, to).map((q) => ({ ...q, options: [...q.options] }));
+    let units = groupQuestionsIntoUnits(sliced);
     if (shuffleQ) {
-      pool = shuffleArray(pool);
+      units = shuffleArray(units);
     }
-    pool = pool.slice(0, count);
+
+    // Select whole units so scenario groups are NEVER split
+    let pool = [];
+    for (const unit of units) {
+      if (pool.length === 0) {
+        pool.push(...unit);
+      } else if (pool.length + unit.length <= count) {
+        pool.push(...unit);
+      } else if (pool.length < count && unit.length === 1) {
+        pool.push(unit[0]);
+      } else if (pool.length < count && unit.length > 1) {
+        pool.push(...unit);
+        break;
+      }
+      if (pool.length >= count) break;
+    }
 
     if (shuffleO) {
       pool = pool.map((q) => {
@@ -420,6 +667,7 @@
       quizId: state.meta?.quizId || null,
       title: `${baseTitle}${rangeTag}`,
       instantFeedback,
+      pageSize: state.pageSize,
     });
   }
 
@@ -445,6 +693,8 @@
     state.answers = info.answers || new Array(questions.length).fill(null);
     state.checked = info.checked || new Array(questions.length).fill(false);
     state.currentIndex = info.currentIndex || 0;
+    state.pageSize = Math.max(1, Math.min(5, Number(info.pageSize || state.pageSize) || 1));
+    state.pages = buildSessionPages(questions, state.pageSize);
     state.currentPage = info.currentPage || 0;
     state.instantFeedback = info.instantFeedback !== undefined ? Boolean(info.instantFeedback) : true;
     if ($('opt-instant-feedback-live')) {
@@ -484,12 +734,21 @@
   }
 
   function getTotalPages() {
-    return Math.max(1, Math.ceil(state.sessionQuestions.length / PAGE_SIZE));
+    if (!state.pages || !state.pages.length) {
+      state.pages = buildSessionPages(state.sessionQuestions, state.pageSize);
+    }
+    return Math.max(1, state.pages.length);
+  }
+
+  function getPageForQuestion(idx) {
+    const pages = state.pages && state.pages.length ? state.pages : buildSessionPages(state.sessionQuestions, state.pageSize);
+    const pIdx = pages.findIndex((p) => p.indices.includes(idx));
+    return pIdx >= 0 ? pIdx : 0;
   }
 
   function goToQuestion(idx, shouldScroll = true) {
     state.currentIndex = idx;
-    state.currentPage = Math.floor(idx / PAGE_SIZE);
+    state.currentPage = getPageForQuestion(idx);
     renderQuizPage();
     renderNavigator();
     if (shouldScroll) {
@@ -506,12 +765,29 @@
     const total = state.sessionQuestions.length;
     const totalPages = getTotalPages();
     state.currentPage = Math.max(0, Math.min(totalPages - 1, state.currentPage));
+    const page = state.pages[state.currentPage] || { isScenario: false, indices: [] };
+    const indices = page.indices || [];
+    const firstIdx = indices.length ? indices[0] : 0;
+    const lastIdx = indices.length ? indices[indices.length - 1] : 0;
 
-    const start = state.currentPage * PAGE_SIZE;
-    const end = Math.min(total, start + PAGE_SIZE);
+    if (page.isScenario) {
+      $('quiz-page-badge').textContent =
+        indices.length > 1
+          ? `📖 Tình huống (Câu ${firstIdx + 1}–${lastIdx + 1} / ${total})`
+          : `📖 Tình huống (Câu ${firstIdx + 1} / ${total})`;
+    } else if (indices.length > 1) {
+      $('quiz-page-badge').textContent = `Trang ${state.currentPage + 1}/${totalPages} (Câu ${firstIdx + 1}–${lastIdx + 1})`;
+    } else {
+      $('quiz-page-badge').textContent = `Câu ${firstIdx + 1} / ${total}`;
+    }
 
-    $('quiz-page-badge').textContent = `Câu ${state.currentPage + 1} / ${totalPages}`;
-    $('quiz-page-summary').textContent = state.answers[start] !== null ? 'Đã chọn đáp án' : 'Chưa chọn đáp án';
+    const pageAnswered = indices.filter((i) => state.answers[i] !== null).length;
+    $('quiz-page-summary').textContent =
+      indices.length > 1
+        ? `Trang này: ${pageAnswered}/${indices.length} câu đã chọn`
+        : pageAnswered > 0
+          ? 'Đã chọn đáp án'
+          : 'Chưa chọn đáp án';
 
     $('btn-prev-page').disabled = state.currentPage === 0;
     $('btn-next-page').disabled = state.currentPage >= totalPages - 1;
@@ -519,7 +795,20 @@
     const listEl = $('quiz-page-questions');
     listEl.innerHTML = '';
 
-    for (let idx = start; idx < end; idx++) {
+    if (page.isScenario) {
+      const scCard = document.createElement('div');
+      scCard.className = 'scenario-passage-card';
+      scCard.innerHTML = `
+        <div class="scenario-passage-head">
+          <span class="scenario-passage-title">📖 ${escapeHtml(page.groupTitle || 'Bộ câu hỏi tình huống')}</span>
+          <span class="badge badge-info">${indices.length} câu liên tiếp trong 1 trang</span>
+        </div>
+        ${page.groupPassage ? `<div class="scenario-passage-body">${escapeHtml(page.groupPassage)}</div>` : ''}
+      `;
+      listEl.appendChild(scCard);
+    }
+
+    for (const idx of indices) {
       const q = state.sessionQuestions[idx];
       const userAns = state.answers[idx];
       const isChecked = state.checked[idx];
@@ -650,23 +939,23 @@
     const stepDelay = state.instantFeedback ? 900 : 180;
     const pageDelay = state.instantFeedback ? 1150 : 280;
 
-    const total = state.sessionQuestions.length;
     const totalPages = getTotalPages();
-    const start = state.currentPage * PAGE_SIZE;
-    const end = Math.min(total, start + PAGE_SIZE);
+    const curPage = state.pages[state.currentPage] || { indices: [] };
+    const curIndices = curPage.indices || [];
+    const posInPage = curIndices.indexOf(idx);
 
     // Find next unanswered question on current page
     let nextOnPage = -1;
-    for (let i = idx + 1; i < end; i++) {
-      if (state.answers[i] === null) {
-        nextOnPage = i;
+    for (let p = posInPage + 1; p < curIndices.length; p++) {
+      if (state.answers[curIndices[p]] === null) {
+        nextOnPage = curIndices[p];
         break;
       }
     }
     if (nextOnPage === -1) {
-      for (let i = start; i < idx; i++) {
-        if (state.answers[i] === null) {
-          nextOnPage = i;
+      for (let p = 0; p < posInPage; p++) {
+        if (state.answers[curIndices[p]] === null) {
+          nextOnPage = curIndices[p];
           break;
         }
       }
@@ -677,13 +966,13 @@
         goToQuestion(nextOnPage, true);
       }, stepDelay);
     } else if (state.currentPage + 1 < totalPages) {
-      // All 5 questions on this page are answered -> auto-advance to next page!
+      // All questions on this page are answered -> auto-advance to next page!
       setTimeout(() => {
         state.currentPage++;
-        const nextStart = state.currentPage * PAGE_SIZE;
-        const nextEnd = Math.min(total, nextStart + PAGE_SIZE);
-        let firstUnans = nextStart;
-        for (let i = nextStart; i < nextEnd; i++) {
+        const nextPage = state.pages[state.currentPage] || { indices: [0] };
+        const nextIndices = nextPage.indices || [0];
+        let firstUnans = nextIndices[0] ?? 0;
+        for (const i of nextIndices) {
           if (state.answers[i] === null) {
             firstUnans = i;
             break;
@@ -728,7 +1017,8 @@
     $('btn-prev-page').addEventListener('click', () => {
       if (state.currentPage > 0) {
         state.currentPage--;
-        state.currentIndex = state.currentPage * PAGE_SIZE;
+        const p = state.pages[state.currentPage];
+        state.currentIndex = p && p.indices.length ? p.indices[0] : 0;
         renderQuizPage();
         renderNavigator();
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -738,7 +1028,8 @@
     $('btn-next-page').addEventListener('click', () => {
       if (state.currentPage < getTotalPages() - 1) {
         state.currentPage++;
-        state.currentIndex = state.currentPage * PAGE_SIZE;
+        const p = state.pages[state.currentPage];
+        state.currentIndex = p && p.indices.length ? p.indices[0] : 0;
         renderQuizPage();
         renderNavigator();
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1290,6 +1581,7 @@
         state.sessionTitle = item.quiz_title;
         state.isWrongPractice = false;
         state.sessionQuestions = (item.session_questions || []).map((q) => ({ ...q, options: [...(q.options || [])] }));
+        state.pages = buildSessionPages(state.sessionQuestions, state.pageSize);
         state.answers = [...(item.answers || [])];
         state.checked = [...(item.checked || [])];
         state.currentIndex = item.current_index || 0;
@@ -2562,7 +2854,8 @@
       isChecked && q.correctIndex !== null && q.options[q.correctIndex]
         ? `\nĐáp án đúng theo đề: ${letters[q.correctIndex]}. ${q.options[q.correctIndex]}`
         : '';
-    return `Giải thích đúng sai:\n\nCâu hỏi: ${q.question}\n${optsText}${ansLine}`;
+    const passageBlock = q.groupPassage ? `\nTình huống / Dữ kiện chung:\n${q.groupPassage}\n` : '';
+    return `Giải thích đúng sai:${passageBlock}\n\nCâu hỏi: ${q.question}\n${optsText}${ansLine}`;
   }
 
   function formatGeminiReplyHtml(text) {

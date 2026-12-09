@@ -1548,6 +1548,36 @@ h1, h2, h3, h4 {
   font-weight: 700;
 }
 
+/* Scenario / Topic Group Card */
+.scenario-passage-card {
+  background: linear-gradient(135deg, #eef2ff 0%, #f5f3ff 100%);
+  border: 1px solid #c7d2fe;
+  border-left: 5px solid #4f46e5;
+  border-radius: 14px;
+  padding: 14px 18px;
+  margin-bottom: 14px;
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.08);
+}
+.scenario-passage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.scenario-passage-title {
+  font-weight: 700;
+  font-size: 15px;
+  color: #312e81;
+}
+.scenario-passage-body {
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: #1e293b;
+  white-space: pre-line;
+}
+
 @keyframes avAuraSpin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }

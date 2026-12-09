@@ -76,6 +76,49 @@
     );
   };
 
+  window.extractRawQuizText = async function extractRawQuizText(file) {
+    const name = file.name || 'quiz';
+    const ext = name.split('.').pop().toLowerCase();
+
+    if (ext === 'docx') {
+      if (typeof window.JSZip === 'undefined') throw new Error('Thiếu thư viện JSZip.');
+      const zip = await window.JSZip.loadAsync(await file.arrayBuffer());
+      const xmlText = await zip.file('word/document.xml')?.async('string');
+      if (!xmlText) throw new Error('Không đọc được nội dung file Word.');
+      const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+      const paras = Array.from(doc.getElementsByTagName('w:p'));
+      return paras.map((p) => p.textContent || '').filter((s) => s.trim()).join('\n');
+    }
+    if (ext === 'doc') {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      return extractBinaryDocText(bytes);
+    }
+    if (ext === 'odt') {
+      const zip = await window.JSZip.loadAsync(await file.arrayBuffer());
+      const xmlText = await zip.file('content.xml')?.async('string');
+      if (!xmlText) throw new Error('Không đọc được nội dung file ODT.');
+      const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+      return Array.from(doc.getElementsByTagName('text:p')).map((p) => p.textContent || '').filter((s) => s.trim()).join('\n');
+    }
+    if (ext === 'pdf') {
+      if (typeof window.pdfjsLib === 'undefined') throw new Error('Thiếu thư viện PDF.js.');
+      const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+      const lines = [];
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const content = await page.getTextContent();
+        lines.push(content.items.map((it) => it.str || '').join(' '));
+      }
+      return lines.join('\n');
+    }
+    if (ext === 'html' || ext === 'htm') {
+      const html = await file.text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      return (doc.body?.innerText || doc.body?.textContent || '').trim();
+    }
+    return file.text();
+  };
+
   async function parseDocx(arrayBuffer, fileName) {
     if (typeof window.JSZip === 'undefined') {
       throw new Error('Không tải được thư viện JSZip để đọc file .docx (cần kết nối mạng lần đầu để tải thư viện).');
@@ -681,12 +724,55 @@
     return parseStructuredItems(items, fileName, 'text', new Map());
   }
 
+  function extractScenarioRange(text) {
+    const m = text.match(/(?:từ\s*)?(?:câu|questions?|q\.?)\s*(\d+)\s*(?:đến|tới|->|\-|–|—|to)\s*(?:câu\s*)?(\d+)/i);
+    if (m) {
+      const a = Number(m[1]);
+      const b = Number(m[2]);
+      if (a > 0 && b >= a) return { rangeStart: a, rangeEnd: b };
+    }
+    return null;
+  }
+
+  function detectScenarioHeader(trimmed) {
+    const patterns = [
+      /^(?:Tình\s+huống(?:\s+số)?\s*\d*)\s*[:.\-–]?\s*(.*)$/i,
+      /^(?:Bài\s+tập\s+tình\s+huống\s*\d*)\s*[:.\-–]?\s*(.*)$/i,
+      /^(?:Chủ\s+đề\s*\d*)\s*[:.\-–]\s*(.*)$/i,
+      /^(?:Đọc\s+(?:kỹ\s+)?(?:tình\s+huống|đoạn\s+văn|đoạn\s+trích|thông\s+tin|dữ\s+kiện|bài\s+đọc)\s+sau.*)$/i,
+      /^(?:Dựa\s+vào|Sử\s+dụng)\s+(?:tình\s+huống|thông\s+tin|dữ\s+kiện|đoạn\s+văn|đoạn\s+trích|bảng|biểu\s+đồ)\s+sau.*$/i,
+      /^(?:Đoạn\s+văn|Đoạn\s+trích|Bài\s+đọc)\s*\d*\s*[:.\-–]\s*(.*)$/i,
+      /^(?:Passage|Case\s+study|Scenario)\s*\d*\s*[:.\-–]?\s*(.*)$/i,
+      /^(?:Read\s+the\s+following\s+(?:passage|text|scenario|case).*)$/i,
+    ];
+    for (const re of patterns) {
+      if (re.test(trimmed)) {
+        const range = extractScenarioRange(trimmed);
+        const colonIdx = trimmed.indexOf(':');
+        let title = 'Tình huống / Chủ đề';
+        let body = trimmed;
+        if (colonIdx > 0 && colonIdx <= 60) {
+          title = trimmed.slice(0, colonIdx).trim();
+          body = trimmed.slice(colonIdx + 1).trim();
+        } else {
+          title = trimmed.length <= 65 ? trimmed : 'Tình huống / Chủ đề';
+          body = trimmed.length <= 65 ? '' : trimmed;
+        }
+        return { title, body, range };
+      }
+    }
+    return null;
+  }
+
   function parseStructuredItems(items, fileName, sourceType, externalAnswerMap) {
     const questions = [];
     const answerKeyMap = new Map(externalAnswerMap);
 
     let inAnswerKeySection = false;
     let currentQuestion = null;
+    let activeScenario = null;
+    let collectingScenario = false;
+    let scenarioSeq = 0;
 
     const flushQuestion = () => {
       if (currentQuestion && currentQuestion.options.length >= 2) {
@@ -702,12 +788,22 @@
 
       if (/^(?:BẢNG\s+ĐÁP\s+ÁN|ĐÁP\s+ÁN(?:\s+CHI\s+TIẾT|\s+THAM\s+KHẢO)?|ANSWER\s+KEY|KEY)\s*[:.]?$/i.test(trimmed)) {
         flushQuestion();
+        activeScenario = null;
+        collectingScenario = false;
         inAnswerKeySection = true;
         continue;
       }
 
       if (inAnswerKeySection) {
         parseAnswerKeyLine(trimmed, answerKeyMap);
+        continue;
+      }
+
+      // Section break ends any un-ranged scenario
+      if (/^(?:PHẦN|CHƯƠNG|MỤC)\s+[IVX\d]+|^(?:CÂU\s+HỎI\s+(?:RIÊNG\s+LẺ|ĐỘC\s+LẬP|TRẮC\s+NGHIỆM\s+ĐƠN))|^[-_=]{5,}$/i.test(trimmed)) {
+        flushQuestion();
+        activeScenario = null;
+        collectingScenario = false;
         continue;
       }
 
@@ -724,6 +820,25 @@
         }
       }
 
+      // Detect scenario/topic header before or between questions
+      if (!currentQuestion || currentQuestion.options.length >= 2) {
+        const sc = detectScenarioHeader(trimmed);
+        if (sc) {
+          flushQuestion();
+          scenarioSeq++;
+          activeScenario = {
+            id: `sc_${scenarioSeq}`,
+            title: sc.title || `Tình huống ${scenarioSeq}`,
+            passageLines: sc.body ? [sc.body] : [],
+            rangeStart: sc.range ? sc.range.rangeStart : null,
+            rangeEnd: sc.range ? sc.range.rangeEnd : null,
+            hasExplicitRange: Boolean(sc.range),
+          };
+          collectingScenario = true;
+          continue;
+        }
+      }
+
       const qMatch =
         trimmed.match(/^(?:Câu|Question|Bài|Q)\s*(\d+)\s*[:.)\-]?\s*(.*)$/i) ||
         (!currentQuestion || currentQuestion.options.length >= 2
@@ -732,13 +847,49 @@
 
       if (qMatch) {
         flushQuestion();
+        collectingScenario = false;
+        const qNum = Number(qMatch[1]);
+        let groupMeta = null;
+        if (activeScenario) {
+          if (activeScenario.hasExplicitRange) {
+            if (qNum >= activeScenario.rangeStart && qNum <= activeScenario.rangeEnd) {
+              groupMeta = {
+                groupId: activeScenario.id,
+                groupTitle: activeScenario.title,
+                groupPassage: activeScenario.passageLines.join('\n').trim(),
+              };
+            } else if (qNum > activeScenario.rangeEnd) {
+              activeScenario = null;
+            }
+          } else {
+            groupMeta = {
+              groupId: activeScenario.id,
+              groupTitle: activeScenario.title,
+              groupPassage: activeScenario.passageLines.join('\n').trim(),
+            };
+          }
+        }
         currentQuestion = {
-          number: Number(qMatch[1]),
+          number: qNum,
           text: (qMatch[2] || '').trim(),
           options: [],
           explicitAnswer: null,
           explanation: '',
+          groupId: groupMeta ? groupMeta.groupId : null,
+          groupTitle: groupMeta ? groupMeta.groupTitle : '',
+          groupPassage: groupMeta ? groupMeta.groupPassage : '',
         };
+        continue;
+      }
+
+      if (collectingScenario && activeScenario) {
+        const extraRange = !activeScenario.hasExplicitRange ? extractScenarioRange(trimmed) : null;
+        if (extraRange) {
+          activeScenario.rangeStart = extraRange.rangeStart;
+          activeScenario.rangeEnd = extraRange.rangeEnd;
+          activeScenario.hasExplicitRange = true;
+        }
+        activeScenario.passageLines.push(trimmed);
         continue;
       }
 
@@ -776,8 +927,33 @@
         correctIndex: answerIndex,
         explanation: q.explanation || '',
         detectionMethod,
+        groupId: q.groupId || null,
+        groupTitle: q.groupTitle || '',
+        groupPassage: q.groupPassage || '',
       };
     });
+
+    // Post-pass: link implicit follow-up questions ("trong tình huống trên", "tiếp theo câu X", ...)
+    const followUpRe = /(?:tình\s+huống|trường\s+hợp|đoạn\s+văn|dữ\s+kiện|ví\s+dụ)\s+(?:trên|này|đã\s+nêu|vừa\s+nêu)|(?:tiếp\s+theo|từ\s+dữ\s+kiện|dựa\s+vào)\s+câu\s+\d+|như\s+(?:tình\s+huống|trường\s+hợp|câu)\s+(?:trên|\d+)/i;
+    for (let i = 1; i < normalizedQuestions.length; i++) {
+      const curr = normalizedQuestions[i];
+      const prev = normalizedQuestions[i - 1];
+      if (!curr.groupId && followUpRe.test(curr.question)) {
+        if (prev.groupId) {
+          curr.groupId = prev.groupId;
+          curr.groupTitle = prev.groupTitle;
+          curr.groupPassage = prev.groupPassage;
+        } else {
+          const gid = `sc_auto_${i}`;
+          prev.groupId = gid;
+          prev.groupTitle = 'Bộ câu hỏi tình huống';
+          curr.groupId = gid;
+          curr.groupTitle = 'Bộ câu hỏi tình huống';
+        }
+      }
+    }
+
+    const groupIds = new Set(normalizedQuestions.map((q) => q.groupId).filter(Boolean));
 
     if (normalizedQuestions.length === 0) {
       throw new Error(
@@ -793,6 +969,7 @@
         total: normalizedQuestions.length,
         detectedCount: autoDetectedCount,
         missingCount: normalizedQuestions.length - autoDetectedCount,
+        scenarioGroupCount: groupIds.size,
       },
     };
   }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Trắc Nghiệm Linh Hoạt — Tự Động Nhận Diện Đáp Án</title>
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <link rel="stylesheet" href="styles.css?v=4" />
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" defer></script>
@@ -14,8 +14,8 @@
   <script src="avatar-art-outfit.js?v=3" defer></script>
   <script src="avatar-art-extra.js?v=3" defer></script>
   <script src="avatar.js?v=5" defer></script>
-  <script src="parser.js" defer></script>
-  <script src="app.js?v=15" defer></script>
+  <script src="parser.js?v=3" defer></script>
+  <script src="app.js?v=17" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -117,11 +117,15 @@
             <input type="file" id="file-input" accept=".docx,.doc,.pdf,.txt,.md,.rtf,.odt,.html,.htm,.xlsx,.xls,.ods,.csv,.tsv,.json" hidden />
           </div>
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:10px; flex-wrap:wrap;">
-            <span class="muted small">Chưa có file sẵn?</span>
+            <label class="checkbox-row small" style="margin:0;">
+              <input type="checkbox" id="opt-ai-scan-upload" />
+              <span>✨ Dùng AI quét sơ bộ file (tự tách câu tình huống &amp; đáp án chuẩn hơn)</span>
+            </label>
             <button type="button" id="btn-load-sample" class="btn btn-secondary btn-sm">
               ⚡ Dùng thử đề mẫu (15 câu)
             </button>
           </div>
+          <div id="ai-upload-progress" class="alert alert-info hidden" style="margin-top:10px;"></div>
           <div id="parse-error" class="alert alert-error hidden"></div>
         </div>
 
@@ -133,11 +137,17 @@
             <h2 id="file-name-display" class="file-name">de-thi.docx</h2>
             <p id="file-stats-display" class="muted"></p>
           </div>
-          <button type="button" id="btn-inspect-answers" class="btn btn-outline btn-sm">
-            🔍 Xem / Sửa đáp án nhận diện
-          </button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btn-ai-rescan-file" class="btn btn-secondary btn-sm hidden">
+              ✨ AI quét lại file (tách tình huống)
+            </button>
+            <button type="button" id="btn-inspect-answers" class="btn btn-outline btn-sm">
+              🔍 Xem / Sửa đáp án nhận diện
+            </button>
+          </div>
         </div>
 
+        <div id="ai-scan-summary" class="alert alert-success hidden"></div>
         <div id="missing-warning" class="alert alert-warning hidden"></div>
 
         <div class="config-grid">
@@ -159,7 +169,17 @@
               <input type="range" id="question-count-range" min="1" max="10" value="10" />
               <input type="number" id="question-count-input" min="1" max="10" value="10" class="num-input" />
             </div>
-            <div class="preset-pills" id="preset-pills"></div>
+            <label class="config-label" style="margin-top:12px;">
+              Số câu hiển thị trong 1 trang: <strong id="page-size-label" class="accent-text">1</strong> câu/trang
+              <span class="muted small">(bộ câu tình huống luôn hiện gộp chung 1 trang)</span>
+            </label>
+            <div class="preset-pills" id="page-size-pills">
+              <button type="button" class="pill-btn active" data-page-size="1">1 câu</button>
+              <button type="button" class="pill-btn" data-page-size="2">2 câu</button>
+              <button type="button" class="pill-btn" data-page-size="3">3 câu</button>
+              <button type="button" class="pill-btn" data-page-size="4">4 câu</button>
+              <button type="button" class="pill-btn" data-page-size="5">5 câu</button>
+            </div>
           </div>
 
           <div class="config-group">
