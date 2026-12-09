@@ -822,6 +822,7 @@
 
     let inAnswerKeySection = false;
     let currentQuestion = null;
+    let inExplanation = false;
     let activeScenario = null;
     let collectingScenario = false;
     let scenarioSeq = 0;
@@ -831,6 +832,7 @@
         questions.push(currentQuestion);
       }
       currentQuestion = null;
+      inExplanation = false;
     };
 
     for (const item of items) {
@@ -860,14 +862,28 @@
       }
 
       if (currentQuestion && currentQuestion.options.length >= 2) {
-        const ansLineMatch = trimmed.match(/^(?:Đáp\s*án(?:\s*đúng)?|Dap\s*an|ĐA|Key|Answer|Correct)\s*[:\-]?\s*([A-H])(?:\b|[.)])/i);
+        const ansLineMatch = trimmed.match(/^(?:Đáp\s*án(?:\s*đúng)?|Dap\s*an|ĐA|Key|Answer|Correct)\s*[:\-]?\s*([A-H])(?:\b|[.)])(.*)$/i);
         if (ansLineMatch) {
           currentQuestion.explicitAnswer = ansLineMatch[1].toUpperCase();
+          const tail = (ansLineMatch[2] || '').replace(/^[\s.)\-–:]+/, '').trim();
+          const inlineExp = tail.match(/^(?:Giải\s*thích|Giai\s*thich|Hướng\s*dẫn(?:\s*giải)?|Căn\s*cứ(?:\s*pháp\s*lý)?|Cơ\s*sở(?:\s*pháp\s*lý)?|Lý\s*do|Phân\s*tích|Nhận\s*xét|Lời\s*giải|Trích\s*dẫn|Explanation|Note|Reason|Solution)\s*[:\-–.]?\s*(.*)$/i);
+          if (inlineExp && inlineExp[1]) {
+            currentQuestion.explanation = currentQuestion.explanation
+              ? `${currentQuestion.explanation}\n${inlineExp[1].trim()}`
+              : inlineExp[1].trim();
+            inExplanation = true;
+          }
           continue;
         }
-        const expLineMatch = trimmed.match(/^(?:Giải\s*thích|Giai\s*thich|Hướng\s*dẫn|Explanation|Note)\s*[:\-]\s*(.+)$/i);
+        const expLineMatch = trimmed.match(/^(?:[→=>\-•*💡]\s*)?(?:Giải\s*thích|Giai\s*thich|Hướng\s*dẫn(?:\s*giải)?|Căn\s*cứ(?:\s*pháp\s*lý)?|Cơ\s*sở(?:\s*pháp\s*lý)?|Lý\s*do|Phân\s*tích|Nhận\s*xét|Lời\s*giải|Trích\s*dẫn|Lưu\s*ý|Explanation|Note|Reason|Solution)\s*[:\-–.]\s*(.*)$/i);
         if (expLineMatch) {
-          currentQuestion.explanation = expLineMatch[1].trim();
+          const expBody = (expLineMatch[1] || '').trim();
+          if (expBody) {
+            currentQuestion.explanation = currentQuestion.explanation
+              ? `${currentQuestion.explanation}\n${expBody}`
+              : expBody;
+          }
+          inExplanation = true;
           continue;
         }
       }
@@ -954,7 +970,11 @@
       }
 
       if (currentQuestion) {
-        if (currentQuestion.options.length === 0) {
+        if (inExplanation) {
+          currentQuestion.explanation = currentQuestion.explanation
+            ? `${currentQuestion.explanation}\n${trimmed}`
+            : trimmed;
+        } else if (currentQuestion.options.length === 0) {
           currentQuestion.text = currentQuestion.text ? `${currentQuestion.text}\n${trimmed}` : trimmed;
         } else {
           const lastOpt = currentQuestion.options[currentQuestion.options.length - 1];

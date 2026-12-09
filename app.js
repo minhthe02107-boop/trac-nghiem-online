@@ -363,10 +363,15 @@
     }
 
     const localAnswerBySig = new Map();
+    const localExpBySig = new Map();
     if (localResult && Array.isArray(localResult.questions)) {
       localResult.questions.forEach((lq) => {
+        const sig = wrongQuestionSig(lq);
         if (lq.correctIndex !== null && lq.correctIndex >= 0) {
-          localAnswerBySig.set(wrongQuestionSig(lq), lq.correctIndex);
+          localAnswerBySig.set(sig, lq.correctIndex);
+        }
+        if (lq.explanation && lq.explanation.trim()) {
+          localExpBySig.set(sig, lq.explanation.trim());
         }
       });
     }
@@ -393,7 +398,7 @@
       "question": "Nội dung câu hỏi (bỏ chữ Câu 1: ở đầu)",
       "options": ["Nội dung A", "Nội dung B", "Nội dung C", "Nội dung D"],
       "correctIndex": 0,
-      "explanation": "Giải thích ngắn gọn 1 câu vì sao đúng",
+      "explanation": "Trích nguyên văn phần giải thích / căn cứ pháp lý / hướng dẫn có sẵn dưới câu hỏi trong file (NẾU KHÔNG CÓ thì để chuỗi rỗng \"\")",
       "groupId": "th1 hoặc null nếu là câu lẻ",
       "groupTitle": "Tên tình huống/chủ đề (ví dụ: Tình huống 1) hoặc chuỗi rỗng",
       "groupPassage": "Toàn bộ nội dung tình huống dùng chung cho nhóm câu này, hoặc chuỗi rỗng nếu là câu lẻ"
@@ -407,10 +412,13 @@ QUY TẮC NHẬN DIỆN ĐÁP ÁN ĐÚNG (BẮT BUỘC TUÂN THỦ):
    - Xóa sạch các nhãn [TÔ NỀN], [CHỮ MÀU], [GẠCH CHÂN], [IN ĐẬM] khỏi nội dung trong mảng "options".
 2. Nếu câu hỏi KHÔNG có bất kỳ đánh dấu hay bảng đáp án nào trong file:
    - Hãy dùng kiến thức chuyên môn chính xác nhất của bạn (Luật Việt Nam, Kinh tế chính trị, Triết học, Tiếng Anh, Khoa học, Tin học...) để TỰ XÁC ĐỊNH đáp án đúng và điền số nguyên correctIndex (0=A, 1=B, 2=C, 3=D). KHÔNG để correctIndex là null!
-3. Quy tắc câu tình huống:
+3. Quy tắc nhận diện phần giải thích dưới mỗi câu:
+   - Nếu dưới câu hỏi trong file có sẵn phần giải thích (VD: "Giải thích:", "Căn cứ pháp lý:", "Hướng dẫn:", "Lời giải:", "Lý do:", "Theo Điều ...", ghi chú giải thích đáp án...), hãy trích xuất ĐẦY ĐỦ vào trường "explanation" (không nhét phần giải thích vào nội dung phương án cuối cùng!).
+   - Nếu trong file KHÔNG có phần giải thích dưới câu đó, BẮT BUỘC để "explanation": "" (chuỗi rỗng, KHÔNG tự bịa thêm giải thích).
+4. Quy tắc câu tình huống:
    - Nếu có đoạn tình huống/chủ đề/đoạn văn dùng chung cho nhiều câu liên tiếp, TẤT CẢ các câu thuộc tình huống đó phải có CÙNG groupId (ví dụ "c${cIdx}_th1"), có đủ groupTitle và groupPassage nguyên vẹn.
    - Câu hỏi riêng lẻ để groupId = null, groupTitle = "", groupPassage = "".
-4. Không bỏ sót câu hỏi nào trong đoạn văn bản dưới đây:
+5. Không bỏ sót câu hỏi nào trong đoạn văn bản dưới đây:
 ${keyBlock}
 --- NỘI DUNG FILE ---
 ${chunks[cIdx]}`;
@@ -425,19 +433,21 @@ ${chunks[cIdx]}`;
           const cleanOpts = q.options.map((o) => stripFormattingTags(o));
           let ci = typeof q.correctIndex === 'number' && q.correctIndex >= 0 && q.correctIndex < cleanOpts.length ? q.correctIndex : null;
           // Cross-check with local formatting/answer-key detector if AI returned null
+          const qSig = wrongQuestionSig({ question: cleanQ });
           if (ci === null) {
-            const localCi = localAnswerBySig.get(wrongQuestionSig({ question: cleanQ }));
+            const localCi = localAnswerBySig.get(qSig);
             if (typeof localCi === 'number' && localCi >= 0 && localCi < cleanOpts.length) {
               ci = localCi;
             }
           }
+          const finalExp = stripFormattingTags(q.explanation || '') || localExpBySig.get(qSig) || '';
           allQuestions.push({
             id: allQuestions.length + 1,
             originalNumber: allQuestions.length + 1,
             question: cleanQ,
             options: cleanOpts,
             correctIndex: ci,
-            explanation: String(q.explanation || '').trim(),
+            explanation: finalExp,
             detectionMethod: ci !== null ? 'ai:gemini' : 'none',
             groupId: q.groupId ? `${cIdx}_${q.groupId}` : null,
             groupTitle: q.groupTitle ? stripFormattingTags(q.groupTitle) : '',
@@ -878,7 +888,7 @@ ${chunks[cIdx]}`;
 
         if (q.explanation || q.correctIndex !== null) {
           const rightText = q.correctIndex !== null ? `Đáp án đúng: <strong>${LETTERS[q.correctIndex]}. ${escapeHtml(q.options[q.correctIndex])}</strong>` : '';
-          const expText = q.explanation ? `<div style="margin-top:4px">💡 ${escapeHtml(q.explanation)}</div>` : '';
+          const expText = q.explanation ? `<div style="margin-top:4px; white-space:pre-line;">💡 <strong>Giải thích:</strong> ${escapeHtml(q.explanation)}</div>` : '';
           feedbackHtml = `<div class="inline-feedback">${rightText}${expText}</div>`;
         }
       }
@@ -1287,7 +1297,7 @@ ${chunks[cIdx]}`;
           .join('');
 
         const expHtml = q.explanation
-          ? `<div class="inline-feedback" style="margin-top:10px">💡 <strong>Giải thích:</strong> ${escapeHtml(q.explanation)}</div>`
+          ? `<div class="inline-feedback" style="margin-top:10px; white-space:pre-line;">💡 <strong>Giải thích:</strong> ${escapeHtml(q.explanation)}</div>`
           : '';
 
         bodyHtml = `<div class="review-options">${optsHtml}</div>${expHtml}`;
