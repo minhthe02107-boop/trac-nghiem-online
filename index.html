@@ -9,7 +9,11 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" defer></script>
   <script src="supabase-client.js" defer></script>
-  <script src="avatar.js" defer></script>
+  <script src="avatar-art.js?v=3" defer></script>
+  <script src="avatar-art-hair.js?v=3" defer></script>
+  <script src="avatar-art-outfit.js?v=3" defer></script>
+  <script src="avatar-art-extra.js?v=3" defer></script>
+  <script src="avatar.js?v=4" defer></script>
   <script src="parser.js" defer></script>
   <script src="app.js" defer></script>
 </head>
@@ -45,7 +49,21 @@
 
       <!-- AUTHENTICATED WORKSPACE (hidden until logged in) -->
       <div id="authenticated-workspace" class="hidden">
-        <!-- RESUME / HISTORY CARD -->
+        <!-- PROMINENT LIBRARY SPOTLIGHT -->
+        <div class="library-spotlight-card">
+          <div>
+            <div class="badge badge-info" style="background:rgba(255,255,255,0.2); color:#fff; margin-bottom:8px;">KHO ĐỀ CHUNG</div>
+            <h2 style="margin:0 0 6px; font-size:22px; color:#fff;">📚 Kho bài trắc nghiệm đã đăng</h2>
+            <p style="margin:0; font-size:14px; color:rgba(255,255,255,0.88);">
+              Chọn bài thi do Admin và thành viên đã duyệt chia sẻ — tùy chọn số câu và làm ngay!
+            </p>
+          </div>
+          <button type="button" id="btn-open-library" class="btn btn-lg" style="background:#fff; color:var(--primary); font-weight:700; flex-shrink:0;">
+            📚 Mở Kho trắc nghiệm →
+          </button>
+        </div>
+
+        <!-- RESUME / HISTORY CARD (PROMINENT) -->
         <div id="history-card" class="config-card hidden">
           <div class="section-head">
             <div>
@@ -69,39 +87,29 @@
           <div id="uploads-history-list" class="shared-list"></div>
         </div>
 
-        <!-- QUICK ACTION: OPEN QUIZ LIBRARY -->
-        <div class="config-card" style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; padding: 18px 24px;">
-          <div>
-            <h2 style="margin:0 0 4px; font-size:18px;">📚 Kho bài trắc nghiệm đã đăng</h2>
-            <p class="muted small" style="margin:0;">Xem danh sách các bài trắc nghiệm công khai do Admin và thành viên đã duyệt đăng.</p>
+        <!-- COMPACT FILE UPLOAD BAR -->
+        <div class="upload-compact-card">
+          <div id="drop-zone" class="drop-zone-compact" tabindex="0" role="button" aria-label="Chọn hoặc kéo thả file trắc nghiệm">
+            <div style="display:flex; align-items:center; gap:12px;">
+              <span style="font-size:24px;">📤</span>
+              <div style="text-align:left;">
+                <div style="font-weight:700; font-size:14px;">Đưa file trắc nghiệm lên (hoặc kéo thả vào đây)</div>
+                <div class="muted small">Hỗ trợ: .docx, .doc, .pdf, .txt, .md, .rtf, .odt, .html, .xlsx, .csv, .json</div>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <span class="btn btn-primary btn-sm">Chọn file</span>
+            </div>
+            <input type="file" id="file-input" accept=".docx,.doc,.pdf,.txt,.md,.rtf,.odt,.html,.htm,.xlsx,.xls,.ods,.csv,.tsv,.json" hidden />
           </div>
-          <button type="button" id="btn-open-library" class="btn btn-primary">
-            📚 Mở Kho trắc nghiệm →
-          </button>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:10px; flex-wrap:wrap;">
+            <span class="muted small">Chưa có file sẵn?</span>
+            <button type="button" id="btn-load-sample" class="btn btn-secondary btn-sm">
+              ⚡ Dùng thử đề mẫu (15 câu)
+            </button>
+          </div>
+          <div id="parse-error" class="alert alert-error hidden"></div>
         </div>
-
-        <div class="hero-card">
-        <h1>Đưa file trắc nghiệm lên &amp; bắt đầu ngay</h1>
-        <p class="muted">
-          Hỗ trợ đa định dạng: <strong>.docx, .doc</strong>, <strong>.pdf</strong>, <strong>.txt, .md, .rtf, .odt, .html</strong>, <strong>.xlsx, .xls, .ods, .csv, .tsv</strong> và <strong>.json</strong>.
-        </p>
-
-        <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Chọn hoặc kéo thả file trắc nghiệm">
-          <div class="drop-icon">📄</div>
-          <div class="drop-title">Kéo thả file vào đây hoặc bấm để chọn file</div>
-          <div class="drop-hint">Định dạng: .docx, .doc, .pdf, .txt, .md, .rtf, .odt, .html, .xlsx, .xls, .ods, .csv, .tsv, .json</div>
-          <input type="file" id="file-input" accept=".docx,.doc,.pdf,.txt,.md,.rtf,.odt,.html,.htm,.xlsx,.xls,.ods,.csv,.tsv,.json" hidden />
-        </div>
-
-        <div class="sample-bar">
-          <span>Chưa có file sẵn?</span>
-          <button type="button" id="btn-load-sample" class="btn btn-secondary btn-sm">
-            ⚡ Dùng thử đề mẫu (15 câu)
-          </button>
-        </div>
-
-        <div id="parse-error" class="alert alert-error hidden"></div>
-      </div>
 
       <!-- FILE SUMMARY & QUIZ CONFIG (shown after file loaded) -->
       <div id="config-panel" class="config-card hidden">
@@ -427,7 +435,7 @@ D. Hải Phòng</pre>
       <div class="modal-header">
         <div>
           <h3 id="modal-avatar-title">🎨 Tùy chỉnh Avatar 2D đồng hành</h3>
-          <p class="muted small">Chọn trang phục, kiểu tóc, phụ kiện và hiệu ứng pháo hoa khi trả lời đúng.</p>
+          <p class="muted small">Chọn trang phục, kiểu tóc, nhiều phụ kiện, thú cưng, Aura 45fps và nền.</p>
         </div>
         <button type="button" id="btn-close-avatar" class="btn btn-ghost">✕</button>
       </div>
@@ -441,45 +449,86 @@ D. Hải Phòng</pre>
           </div>
         </div>
         <div class="avatar-controls-pane">
-          <div>
-            <label class="config-label">Khuôn mặt</label>
+          <div class="av-tabs-bar" id="av-category-tabs">
+            <button type="button" class="av-tab-btn active" data-av-tab="face">😊 Khuôn mặt</button>
+            <button type="button" class="av-tab-btn" data-av-tab="hair">💇 Tóc</button>
+            <button type="button" class="av-tab-btn" data-av-tab="outfit">👕 Trang phục</button>
+            <button type="button" class="av-tab-btn" data-av-tab="acc">🎀 Phụ kiện</button>
+            <button type="button" class="av-tab-btn" data-av-tab="wing">🪽 Cánh / Choàng</button>
+            <button type="button" class="av-tab-btn" data-av-tab="pet">🐾 Thú cưng</button>
+            <button type="button" class="av-tab-btn" data-av-tab="aura">✨ Aura</button>
+            <button type="button" class="av-tab-btn" data-av-tab="bg">🖼️ Nền</button>
+            <button type="button" class="av-tab-btn" data-av-tab="fx">🎉 Hiệu ứng</button>
+          </div>
+
+          <div class="av-tab-panel" id="av-panel-face">
+            <label class="config-label">Kiểu khuôn mặt</label>
             <div class="preset-pills" id="av-face-pills"></div>
-          </div>
-          <div>
-            <label class="config-label">Trang phục</label>
-            <div class="preset-pills" id="av-outfit-pills"></div>
-          </div>
-          <div>
-            <label class="config-label">Màu trang phục</label>
-            <div class="color-swatches" id="av-outfit-colors"></div>
-          </div>
-          <div>
-            <label class="config-label">Kiểu tóc</label>
-            <div class="preset-pills" id="av-hair-pills"></div>
-          </div>
-          <div>
-            <label class="config-label">Màu tóc</label>
-            <div class="color-swatches" id="av-hair-colors"></div>
-          </div>
-          <div>
-            <label class="config-label">Phụ kiện đầu &amp; mặt</label>
-            <div class="preset-pills" id="av-acc-pills"></div>
-          </div>
-          <div>
-            <label class="config-label">Cánh / Áo choàng</label>
-            <div class="preset-pills" id="av-wing-pills"></div>
-          </div>
-          <div>
-            <label class="config-label">Thú cưng đi kèm</label>
-            <div class="preset-pills" id="av-pet-pills"></div>
-          </div>
-          <div>
-            <label class="config-label">Màu da</label>
+            <label class="config-label" style="margin-top:14px;">Màu da</label>
             <div class="color-swatches" id="av-skin-colors"></div>
           </div>
-          <label class="checkbox-row" style="margin-top:4px;">
+
+          <div class="av-tab-panel hidden" id="av-panel-hair">
+            <label class="config-label">Kiểu tóc</label>
+            <div class="preset-pills" id="av-hair-pills"></div>
+            <label class="config-label" style="margin-top:14px;">Màu tóc</label>
+            <div class="color-swatches" id="av-hair-colors"></div>
+          </div>
+
+          <div class="av-tab-panel hidden" id="av-panel-outfit">
+            <label class="config-label">Trang phục</label>
+            <div class="preset-pills" id="av-outfit-pills"></div>
+            <label class="config-label" style="margin-top:14px;">Màu trang phục</label>
+            <div class="color-swatches" id="av-outfit-colors"></div>
+          </div>
+
+          <div class="av-tab-panel hidden" id="av-panel-acc">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+              <label class="config-label" style="margin:0;">Phụ kiện (chọn được nhiều món cùng lúc)</label>
+              <button type="button" id="btn-clear-acc" class="btn btn-ghost btn-sm">Bỏ hết</button>
+            </div>
+            <div class="preset-pills" id="av-acc-pills"></div>
+            <label class="config-label" style="margin-top:14px;">Màu phụ kiện</label>
+            <div class="color-swatches" id="av-acc-colors"></div>
+          </div>
+
+          <div class="av-tab-panel hidden" id="av-panel-wing">
+            <label class="config-label">Cánh / Áo choàng</label>
+            <div class="preset-pills" id="av-wing-pills"></div>
+            <label class="config-label" style="margin-top:14px;">Màu cánh / áo choàng</label>
+            <div class="color-swatches" id="av-wing-colors"></div>
+          </div>
+
+          <div class="av-tab-panel hidden" id="av-panel-pet">
+            <label class="config-label">Thú cưng đi kèm (có animation)</label>
+            <div class="preset-pills" id="av-pet-pills"></div>
+          </div>
+
+          <div class="av-tab-panel hidden" id="av-panel-aura">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+              <label class="config-label" style="margin:0;">Hiệu ứng Aura 45fps (chọn được nhiều)</label>
+              <button type="button" id="btn-clear-aura" class="btn btn-ghost btn-sm">Bỏ hết</button>
+            </div>
+            <div class="preset-pills" id="av-aura-pills"></div>
+            <label class="config-label" style="margin-top:14px;">Màu Aura</label>
+            <div class="color-swatches" id="av-aura-colors"></div>
+          </div>
+
+          <div class="av-tab-panel hidden" id="av-panel-bg">
+            <label class="config-label">Nền phía sau Avatar</label>
+            <div class="preset-pills" id="av-bg-pills"></div>
+          </div>
+
+          <div class="av-tab-panel hidden" id="av-panel-fx">
+            <label class="config-label">✅ Hiệu ứng khi trả lời ĐÚNG (bấm để xem thử)</label>
+            <div class="preset-pills" id="av-correct-fx-pills"></div>
+            <label class="config-label" style="margin-top:14px;">❌ Hiệu ứng khi trả lời SAI (bấm để xem thử)</label>
+            <div class="preset-pills" id="av-wrong-fx-pills"></div>
+          </div>
+
+          <label class="checkbox-row" style="margin-top:8px; padding-top:10px; border-top:1px solid var(--border);">
             <input type="checkbox" id="av-fireworks-toggle" checked />
-            <span>🎆 Bật hiệu ứng pháo hoa khi trả lời đúng</span>
+            <span>🎉 Bật hiệu ứng khi trả lời đúng / sai</span>
           </label>
         </div>
       </div>

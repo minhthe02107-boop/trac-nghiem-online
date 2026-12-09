@@ -558,14 +558,17 @@
       const q = state.sessionQuestions[idx];
       if (q && q.correctIndex !== null) {
         instantResult = oIdx === q.correctIndex;
+        const fxOn = $('opt-fireworks-live') ? $('opt-fireworks-live').checked : state.avatarConfig?.fireworks !== false;
         if (instantResult) {
           triggerAvatarReaction('happy');
-          const fwOn = $('opt-fireworks-live') ? $('opt-fireworks-live').checked : state.avatarConfig?.fireworks !== false;
-          if (fwOn && window.QuizAvatar) {
-            window.QuizAvatar.launchFireworks();
+          if (fxOn && window.QuizAvatar) {
+            window.QuizAvatar.launchAnswerEffect(true, state.avatarConfig?.correctFx);
           }
         } else {
           triggerAvatarReaction('sad');
+          if (fxOn && window.QuizAvatar) {
+            window.QuizAvatar.launchAnswerEffect(false, state.avatarConfig?.wrongFx);
+          }
         }
       }
     }
@@ -1347,6 +1350,13 @@
     pill.innerHTML = `👤 ${escapeHtml(displayLabel)} ${statusBadge}`;
     actions.appendChild(pill);
 
+    const avBtn = document.createElement('button');
+    avBtn.type = 'button';
+    avBtn.className = 'btn btn-outline btn-sm';
+    avBtn.textContent = '🎨 Avatar';
+    avBtn.addEventListener('click', openAvatarModal);
+    actions.appendChild(avBtn);
+
     const libBtn = document.createElement('button');
     libBtn.type = 'button';
     libBtn.className = 'btn btn-secondary btn-sm';
@@ -1356,13 +1366,6 @@
       loadSharedQuizzes();
     });
     actions.appendChild(libBtn);
-
-    const avBtn = document.createElement('button');
-    avBtn.type = 'button';
-    avBtn.className = 'btn btn-outline btn-sm';
-    avBtn.textContent = '🎨 Avatar';
-    avBtn.addEventListener('click', openAvatarModal);
-    actions.appendChild(avBtn);
 
     if (u.role === 'admin') {
       const adminBtn = document.createElement('button');
@@ -1600,7 +1603,77 @@
     });
   }
 
-  // ==================== 2D AVATAR COMPANION & CUSTOMIZER ====================
+  // ==================== FEEDBACK & FIREWORKS EFFECTS ====================
+  function launchFireworks() {
+    let canvas = document.getElementById('fireworks-canvas');
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      canvas.id = 'fireworks-canvas';
+      canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:9999;';
+      document.body.appendChild(canvas);
+    }
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const colors = ['#4f46e5', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#f43f5e'];
+    const particles = [];
+    [
+      { x: canvas.width * 0.3, y: canvas.height * 0.35 },
+      { x: canvas.width * 0.68, y: canvas.height * 0.3 },
+      { x: canvas.width * 0.5, y: canvas.height * 0.45 },
+    ].forEach((b) => {
+      for (let i = 0; i < 34; i++) {
+        const angle = (Math.PI * 2 * i) / 34 + Math.random() * 0.2;
+        const speed = 2.5 + Math.random() * 5.5;
+        particles.push({
+          x: b.x,
+          y: b.y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          alpha: 1,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          size: 2.5 + Math.random() * 3,
+        });
+      }
+    });
+    function frame() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      let alive = 0;
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.12;
+        p.alpha -= 0.018;
+        if (p.alpha > 0) {
+          alive++;
+          ctx.globalAlpha = p.alpha;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+      if (alive > 0) requestAnimationFrame(frame);
+      else ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function showFeedbackEffect(isCorrect, cardEl) {
+    if (cardEl) {
+      cardEl.classList.remove('fx-correct', 'fx-wrong');
+      void cardEl.offsetWidth;
+      cardEl.classList.add(isCorrect ? 'fx-correct' : 'fx-wrong');
+    }
+    const toast = document.createElement('div');
+    toast.className = 'fx-floating-toast ' + (isCorrect ? 'is-happy' : 'is-sad');
+    toast.textContent = isCorrect ? '🎉 Chính xác! Tuyệt vời!' : '😢 Tiếc quá, sai mất rồi!';
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 1000);
+  }
+
+  // ==================== 2D ANIMATED AVATAR COMPANION & CUSTOMIZER ====================
   let avatarMoodTimer = null;
   let draftAvatar = null;
   let previewMood = 'idle';
@@ -1615,6 +1688,7 @@
     if (!stage || !bubble) return;
 
     stage.innerHTML = window.QuizAvatar.renderAvatarSVG(state.avatarConfig, mood);
+    window.QuizAvatar.mountAuraParticles(stage, state.avatarConfig, mood);
 
     let msg = customMsg;
     if (!msg) {
@@ -1640,27 +1714,67 @@
 
   function openAvatarModal() {
     if (!window.QuizAvatar) return;
-    draftAvatar = { ...window.QuizAvatar.loadAvatarConfig(state.currentUser?.username) };
+    const loaded = window.QuizAvatar.loadAvatarConfig(state.currentUser?.username);
+    draftAvatar = { ...loaded, accessories: [...(loaded.accessories || [])], auras: [...(loaded.auras || [])] };
     previewMood = 'idle';
+    switchAvatarTab('face');
     renderAvatarCustomizerControls();
     renderAvatarPreview();
     $('modal-avatar').classList.remove('hidden');
   }
 
+  function switchAvatarTab(tabKey) {
+    document.querySelectorAll('.av-tab-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.avTab === tabKey);
+    });
+    ['face', 'hair', 'outfit', 'acc', 'wing', 'pet', 'aura', 'bg', 'fx'].forEach((k) => {
+      const panel = $(`av-panel-${k}`);
+      if (panel) panel.classList.toggle('hidden', k !== tabKey);
+    });
+  }
+
   function renderAvatarPreview() {
     if (!window.QuizAvatar || !draftAvatar) return;
-    $('avatar-preview-stage').innerHTML = window.QuizAvatar.renderAvatarSVG(draftAvatar, previewMood);
+    const prevStage = $('avatar-preview-stage');
+    prevStage.innerHTML = window.QuizAvatar.renderAvatarSVG(draftAvatar, previewMood);
+    window.QuizAvatar.mountAuraParticles(prevStage, draftAvatar, previewMood);
   }
 
   function renderAvatarCustomizerControls() {
     const faces = [
+      { id: 'boy_cool', label: 'Nam lạnh lùng' },
+      { id: 'boy_smile', label: 'Nam tươi cười' },
+      { id: 'boy_confident', label: 'Nam tự tin' },
+      { id: 'boy_anime', label: 'Nam Anime ngầu' },
+      { id: 'boy_stubble', label: 'Nam lịch lãm (râu nhẹ)' },
+      { id: 'boy_calm', label: 'Nam điềm đạm' },
+      { id: 'boy_scar', label: 'Nam chiến binh' },
+      { id: 'boy_chill', label: 'Nam chill' },
       { id: 'cute', label: 'Dễ thương' },
       { id: 'cool', label: 'Ngầu' },
       { id: 'sparkle', label: 'Lấp lánh' },
       { id: 'wink', label: 'Nháy mắt ;)' },
       { id: 'catface', label: 'Mặt mèo :3' },
+      { id: 'determined', label: 'Quyết tâm' },
+      { id: 'shy', label: 'Ngượng ngùng' },
+      { id: 'sleepy', label: 'Buồn ngủ' },
+      { id: 'starry', label: 'Mắt sao ⭐' },
+      { id: 'red_eyes', label: 'Mắt đỏ huyền bí' },
+      { id: 'heterochromia', label: 'Mắt hai màu' },
+      { id: 'smirk', label: 'Cười nhếch mép' },
+      { id: 'surprised', label: 'Ngạc nhiên :O' },
+      { id: 'vampire', label: 'Ma cà rồng' },
+      { id: 'chibi_happy', label: 'Cười tít mắt ^◡^' },
     ];
     const outfits = [
+      { id: 'boy_varsity', label: 'Áo Varsity nam' },
+      { id: 'boy_streetwear', label: 'Streetwear nam' },
+      { id: 'boy_denim', label: 'Áo khoác Jean' },
+      { id: 'boy_polo', label: 'Áo Polo lịch lãm' },
+      { id: 'boy_vest_shirt', label: 'Sơ mi & Ghi-lê' },
+      { id: 'boy_flannel', label: 'Sơ mi Caro' },
+      { id: 'boy_tactical', label: 'Áo Chiến thuật' },
+      { id: 'boy_tracksuit', label: 'Tracksuit thể thao' },
       { id: 'hoodie', label: 'Áo Hoodie' },
       { id: 'suit', label: 'Áo Vest' },
       { id: 'tshirt', label: 'Áo Thun' },
@@ -1670,8 +1784,32 @@
       { id: 'kimono', label: 'Kimono' },
       { id: 'ninja', label: 'Ninja' },
       { id: 'astro', label: 'Phi hành gia' },
+      { id: 'mage', label: 'Pháp sư ✨' },
+      { id: 'knight', label: 'Hiệp sĩ 🛡️' },
+      { id: 'hanbok', label: 'Cổ phục 🏮' },
+      { id: 'cyberpunk', label: 'Cyberpunk 💠' },
+      { id: 'maid', label: 'Lolita / Váy 🎀' },
+      { id: 'sport', label: 'Thể thao ⚽' },
+      { id: 'trench', label: 'Áo Măng tô' },
+      { id: 'pirate', label: 'Áo Hải tặc' },
+      { id: 'royal', label: 'Hoàng gia 👑' },
+      { id: 'doctor', label: 'Áo Bác sĩ 🩺' },
+      { id: 'chef', label: 'Đầu bếp 👨‍🍳' },
+      { id: 'samurai', label: 'Giáp Samurai' },
+      { id: 'witch_robe', label: 'Áo Phù thủy 🌙' },
+      { id: 'overalls', label: 'Yếm Jean' },
+      { id: 'sweater', label: 'Áo len cổ lọ' },
+      { id: 'leather', label: 'Áo khoác da' },
     ];
     const hairs = [
+      { id: 'boy_layer', label: 'Tóc Layer nam' },
+      { id: 'boy_two_block', label: 'Two-Block Hàn Quốc' },
+      { id: 'boy_slickback', label: 'Vuốt ngược lịch lãm' },
+      { id: 'boy_comma', label: 'Tóc dấu phẩy (Comma)' },
+      { id: 'boy_buzz', label: 'Đầu đinh Buzz Cut' },
+      { id: 'boy_quiff', label: 'Tóc Quiff nam' },
+      { id: 'boy_messy_boy', label: 'Tóc nam rối bụi bặm' },
+      { id: 'boy_manbun', label: 'Búi tóc Man Bun' },
       { id: 'short', label: 'Tóc ngắn' },
       { id: 'spiky', label: 'Tóc vuốt' },
       { id: 'undercut', label: 'Undercut' },
@@ -1681,9 +1819,24 @@
       { id: 'ponytail', label: 'Đuôi ngựa' },
       { id: 'twintails', label: '2 Chùm' },
       { id: 'curly', label: 'Tóc xoăn' },
+      { id: 'messy', label: 'Tóc rối tự nhiên' },
+      { id: 'sidepart', label: 'Rẽ ngôi 7/3' },
+      { id: 'hime', label: 'Tóc Hime' },
+      { id: 'bun', label: 'Tóc búi 2 bên' },
+      { id: 'braids', label: 'Tóc tết 2 bên' },
+      { id: 'mohawk', label: 'Mohawk cá tính' },
+      { id: 'afro', label: 'Tóc xù Afro' },
+      { id: 'pompadour', label: 'Pompadour' },
+      { id: 'dreadlocks', label: 'Tóc tết Dreadlocks' },
+      { id: 'pixie', label: 'Tóc Pixie ngắn' },
+      { id: 'odango', label: 'Búi cao' },
+      { id: 'wavy_long', label: 'Tóc dài xoăn sóng' },
+      { id: 'curtain', label: 'Rẽ giữa Hàn Quốc' },
+      { id: 'drill', label: 'Tóc lọn công chúa' },
+      { id: 'mullet', label: 'Tóc Mullet' },
+      { id: 'bald', label: 'Đầu trọc bóng' },
     ];
     const accs = [
-      { id: 'none', label: 'Không có' },
       { id: 'glasses', label: 'Kính cận' },
       { id: 'sunglasses', label: 'Kính râm' },
       { id: 'monocle', label: 'Kính 1 mắt' },
@@ -1711,22 +1864,66 @@
       { id: 'cyber', label: 'Cánh Cyber Neon' },
       { id: 'cape', label: 'Áo choàng Anh hùng' },
       { id: 'cloak', label: 'Áo choàng Pháp sư' },
+      { id: 'feather_white', label: 'Cánh lông vũ lớn' },
+      { id: 'mecha', label: 'Cánh cơ khí Mecha' },
+      { id: 'phoenix_wing', label: 'Cánh Phượng hoàng' },
+      { id: 'scarf_long', label: 'Khăn choàng bay dài' },
+      { id: 'katana_back', label: 'Kiếm Katana sau lưng' },
+      { id: 'shield_back', label: 'Khiên hiệp sĩ sau lưng' },
+      { id: 'backpack', label: 'Ba lô đi học 🎒' },
+      { id: 'guitar_back', label: 'Đàn Guitar đeo lưng 🎸' },
+      { id: 'fox_tails', label: 'Đuôi Hồ ly 🦊' },
+      { id: 'raijin_drums', label: 'Vòng trống Lôi thần' },
     ];
     const pets = [
       { id: 'none', label: 'Không có' },
+      { id: 'dragon_pet', label: 'Rồng con' },
+      { id: 'phoenix', label: 'Phượng hoàng' },
+      { id: 'thunder_fox', label: 'Cáo vàng' },
+      { id: 'cyber_drone', label: 'Drone bay' },
       { id: 'cat', label: 'Mèo trắng' },
       { id: 'dog', label: 'Cún Shiba' },
       { id: 'rabbit', label: 'Thỏ tai dài' },
       { id: 'fox', label: 'Cáo nhỏ' },
       { id: 'panda', label: 'Gấu trúc' },
-      { id: 'dragon_pet', label: 'Rồng con' },
+      { id: 'unicorn', label: 'Kỳ lân ✨' },
+      { id: 'penguin', label: 'Chim cánh cụt 🐧' },
+      { id: 'slime', label: 'Slime vương miện 💧' },
       { id: 'owl', label: 'Cú mèo' },
       { id: 'ghost', label: 'Bé Ma' },
       { id: 'robot', label: 'Robot bay' },
     ];
+    const auras = [
+      { id: 'sakura', label: 'Hoa Anh Đào Rơi 🌸' },
+      { id: 'snow', label: 'Tuyết Rơi ❄️' },
+      { id: 'leaves', label: 'Lá Thu Bay 🍁' },
+      { id: 'fireflies', label: 'Đom Đóm ✨' },
+      { id: 'ring', label: 'Vòng Ma Pháp 6 Cánh ✡' },
+      { id: 'magic_lotus', label: 'Vòng Ma Pháp Hoa Sen 🪷' },
+      { id: 'magic_compass', label: 'Vòng Ma Pháp La Bàn 🧭' },
+      { id: 'magic_moon', label: 'Vòng Ma Pháp Mặt Trăng 🌙' },
+      { id: 'sparkles', label: 'Sao Băng & Bụi Tiên ✦' },
+      { id: 'aurora', label: 'Cực Quang 7 Màu 🌈' },
+      { id: 'flames', label: 'Lửa Bùng Cháy 🔥' },
+      { id: 'lightning', label: 'Sét Năng Lượng ⚡' },
+      { id: 'galaxy_vortex', label: 'Tinh Vân Xoáy 🌀' },
+      { id: 'hearts', label: 'Trái Tim Bay 💖' },
+    ];
+    const bgs = [
+      { id: 'default', label: 'Sáng dịu' },
+      { id: 'sunset', label: 'Hoàng hôn' },
+      { id: 'galaxy', label: 'Vũ trụ 🌌' },
+      { id: 'forest', label: 'Rừng xanh 🌿' },
+      { id: 'cyber', label: 'Neon Cyber' },
+      { id: 'sakura_bg', label: 'Trời anh đào 🌸' },
+      { id: 'gold', label: 'Hoàng gia ✨' },
+    ];
+    const auraColors = ['#4f46e5', '#f59e0b', '#ef4444', '#ec4899', '#06b6d4', '#10b981', '#8b5cf6'];
     const outfitColors = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#ef4444', '#1e293b'];
     const hairColors = ['#2d2424', '#5c3a21', '#d97706', '#475569', '#ec4899', '#4f46e5'];
     const skinColors = ['#fde2cc', '#fbd3b6', '#f0b88f', '#d99164', '#9f613b'];
+    const wingColors = ['#ffffff', '#4f46e5', '#ef4444', '#ec4899', '#06b6d4', '#10b981', '#1e293b', '#8b5cf6'];
+    const accColors = ['#4f46e5', '#ec4899', '#ef4444', '#0ea5e9', '#10b981', '#f59e0b', '#1e293b', '#ffffff'];
 
     const renderPills = (elId, items, key) => {
       const el = $(elId);
@@ -1738,6 +1935,26 @@
         btn.textContent = item.label;
         btn.addEventListener('click', () => {
           draftAvatar[key] = item.id;
+          renderAvatarCustomizerControls();
+          renderAvatarPreview();
+        });
+        el.appendChild(btn);
+      });
+    };
+
+    const renderMultiPills = (elId, items, key) => {
+      const el = $(elId);
+      el.innerHTML = '';
+      const selected = draftAvatar[key] || [];
+      items.forEach((item) => {
+        const isActive = selected.includes(item.id);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pill-btn' + (isActive ? ' active' : '');
+        btn.textContent = (isActive ? '✓ ' : '') + item.label;
+        btn.addEventListener('click', () => {
+          const cur = draftAvatar[key] || [];
+          draftAvatar[key] = cur.includes(item.id) ? cur.filter((x) => x !== item.id) : [...cur, item.id];
           renderAvatarCustomizerControls();
           renderAvatarPreview();
         });
@@ -1763,14 +1980,64 @@
     };
 
     renderPills('av-face-pills', faces, 'faceStyle');
-    renderPills('av-outfit-pills', outfits, 'outfit');
-    renderSwatches('av-outfit-colors', outfitColors, 'outfitColor');
+    renderSwatches('av-skin-colors', skinColors, 'skin');
     renderPills('av-hair-pills', hairs, 'hairStyle');
     renderSwatches('av-hair-colors', hairColors, 'hairColor');
-    renderPills('av-acc-pills', accs, 'accessory');
+    renderPills('av-outfit-pills', outfits, 'outfit');
+    renderSwatches('av-outfit-colors', outfitColors, 'outfitColor');
+    renderMultiPills('av-acc-pills', accs, 'accessories');
+    renderSwatches('av-acc-colors', accColors, 'accessoryColor');
     renderPills('av-wing-pills', wings, 'wing');
+    renderSwatches('av-wing-colors', wingColors, 'wingColor');
     renderPills('av-pet-pills', pets, 'pet');
-    renderSwatches('av-skin-colors', skinColors, 'skin');
+    renderMultiPills('av-aura-pills', auras, 'auras');
+    renderSwatches('av-aura-colors', auraColors, 'auraColor');
+    renderPills('av-bg-pills', bgs, 'bgStyle');
+
+    const correctEffects = [
+      { id: 'fireworks', label: '🎆 Pháo hoa' },
+      { id: 'confetti', label: '🎊 Mưa giấy màu' },
+      { id: 'stars', label: '⭐ Bùng nổ sao vàng' },
+      { id: 'hearts', label: '💖 Bùng nổ trái tim' },
+      { id: 'sakura_burst', label: '🌸 Mưa hoa anh đào' },
+      { id: 'coins', label: '🪙 Mưa xu vàng' },
+      { id: 'lightning_win', label: '⚡ Sét chiến thắng' },
+      { id: 'none', label: 'Tắt hiệu ứng đúng' },
+    ];
+    const wrongEffects = [
+      { id: 'rain', label: '🌧️ Mưa buồn' },
+      { id: 'shake', label: '💢 Rung lắc + Chớp đỏ' },
+      { id: 'broken_hearts', label: '💔 Trái tim tan vỡ' },
+      { id: 'thunder_sad', label: '⛈️ Mưa giông & Sấm chớp' },
+      { id: 'ghosts', label: '👻 Bóng ma / Giọt lệ' },
+      { id: 'snow_sad', label: '❄️ Tuyết lạnh' },
+      { id: 'none', label: 'Tắt hiệu ứng sai' },
+    ];
+    const renderFxPills = (elId, items, key, isCorrectFx) => {
+      const el = $(elId);
+      if (!el) return;
+      el.innerHTML = '';
+      const curVal = draftAvatar[key] || (isCorrectFx ? 'fireworks' : 'rain');
+      items.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pill-btn' + (curVal === item.id ? ' active' : '');
+        btn.textContent = item.label;
+        btn.addEventListener('click', () => {
+          draftAvatar[key] = item.id;
+          previewMood = isCorrectFx ? 'happy' : 'sad';
+          renderAvatarCustomizerControls();
+          renderAvatarPreview();
+          if (window.QuizAvatar && item.id !== 'none') {
+            window.QuizAvatar.launchAnswerEffect(isCorrectFx, item.id);
+          }
+        });
+        el.appendChild(btn);
+      });
+    };
+    renderFxPills('av-correct-fx-pills', correctEffects, 'correctFx', true);
+    renderFxPills('av-wrong-fx-pills', wrongEffects, 'wrongFx', false);
+
     $('av-fireworks-toggle').checked = draftAvatar.fireworks !== false;
   }
 
@@ -1780,10 +2047,34 @@
     $('modal-avatar-backdrop').addEventListener('click', close);
     $('btn-open-avatar-from-quiz').addEventListener('click', openAvatarModal);
 
+    document.querySelectorAll('.av-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchAvatarTab(btn.dataset.avTab));
+    });
+
+    $('btn-clear-acc').addEventListener('click', () => {
+      if (draftAvatar) {
+        draftAvatar.accessories = [];
+        renderAvatarCustomizerControls();
+        renderAvatarPreview();
+      }
+    });
+
+    $('btn-clear-aura').addEventListener('click', () => {
+      if (draftAvatar) {
+        draftAvatar.auras = [];
+        renderAvatarCustomizerControls();
+        renderAvatarPreview();
+      }
+    });
+
     document.querySelectorAll('[data-test-mood]').forEach((btn) => {
       btn.addEventListener('click', () => {
         previewMood = btn.dataset.testMood;
         renderAvatarPreview();
+        if (window.QuizAvatar && draftAvatar?.fireworks !== false) {
+          if (previewMood === 'happy') window.QuizAvatar.launchAnswerEffect(true, draftAvatar?.correctFx);
+          else if (previewMood === 'sad') window.QuizAvatar.launchAnswerEffect(false, draftAvatar?.wrongFx);
+        }
       });
     });
 
