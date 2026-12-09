@@ -1,0 +1,157 @@
+/**
+ * Lightweight Supabase REST client (no external SDK required, works on file:// and HTTPS)
+ */
+(() => {
+  const SUPABASE_URL = 'https://lhndkkpcrwceiqxvmqtz.supabase.co';
+  const SUPABASE_KEY =
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxobmRra3BjcndjZWlxeHZtcXR6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4MDcwMzIsImV4cCI6MjExMjM4MzAzMn0.V4XLYm3Ips0ydALy-m_jAETXd2r2THEzKZRCsBaji5c';
+
+  async function request(path, options = {}) {
+    const headers = {
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${SUPABASE_KEY}`,
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    };
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+      ...options,
+      headers,
+    });
+    const text = await res.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = text;
+    }
+    if (!res.ok) {
+      const msg = (data && (data.message || data.error_description || data.hint)) || `Lỗi kết nối (${res.status})`;
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  async function sha256(str) {
+    const buf = new TextEncoder().encode(str);
+    const hashBuf = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(hashBuf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  window.QuizDB = {
+    sha256,
+
+    async registerUser(username, password) {
+      const cleanUser = username.trim().toLowerCase();
+      if (!cleanUser || cleanUser.length < 3) {
+        throw new Error('Tên tài khoản phải có ít nhất 3 ký tự.');
+      }
+      if (!password || password.length < 4) {
+        throw new Error('Mật khẩu phải có ít nhất 4 ký tự.');
+      }
+      const existing = await request(`app_users?username=eq.${encodeURIComponent(cleanUser)}&select=id`);
+      if (existing && existing.length > 0) {
+        throw new Error('Tên tài khoản này đã tồn tại.');
+      }
+      const password_hash = await sha256(password);
+      const rows = await request('app_users', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({
+          username: cleanUser,
+          password_hash,
+          role: 'user',
+          status: 'pending',
+        }),
+      });
+      return rows[0];
+    },
+
+    async loginUser(username, password) {
+      const cleanUser = username.trim().toLowerCase();
+      const password_hash = await sha256(password);
+      const rows = await request(
+        `app_users?username=eq.${encodeURIComponent(cleanUser)}&select=id,username,password_hash,role,status,created_at`
+      );
+      if (!rows || rows.length === 0) {
+        throw new Error('Tài khoản không tồn tại.');
+      }
+      const user = rows[0];
+      if (user.password_hash !== password_hash) {
+        throw new Error('Mật khẩu không chính xác.');
+      }
+      delete user.password_hash;
+      return user;
+    },
+
+    async getUserByUsername(username) {
+      const rows = await request(
+        `app_users?username=eq.${encodeURIComponent(username)}&select=id,username,role,status,created_at`
+      );
+      return rows && rows[0] ? rows[0] : null;
+    },
+
+    async listUsers() {
+      return request('app_users?select=id,username,role,status,created_at&order=created_at.desc');
+    },
+
+    async updateUserStatus(userId, status) {
+      return request(`app_users?id=eq.${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ status }),
+      });
+    },
+
+    async listQuizzes() {
+      return request('quizzes?select=id,title,description,author_username,question_count,questions,created_at&order=created_at.desc');
+    },
+
+    async publishQuiz({ title, description, author_username, questions }) {
+      const rows = await request('quizzes', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({
+          title: title.trim(),
+          description: (description || '').trim(),
+          author_username,
+          question_count: questions.length,
+          questions,
+        }),
+      });
+      return rows[0];
+    },
+
+    async deleteQuiz(quizId) {
+      return request(`quizzes?id=eq.${encodeURIComponent(quizId)}`, {
+        method: 'DELETE',
+      });
+    },
+
+    async listAttempts(username) {
+      return request(
+        `quiz_attempts?username=eq.${encodeURIComponent(username)}&select=*&order=updated_at.desc&limit=30`
+      );
+    },
+
+    async upsertAttempt(attempt) {
+      const payload = {
+        ...attempt,
+        updated_at: new Date().toISOString(),
+      };
+      const rows = await request('quiz_attempts?on_conflict=id', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify(payload),
+      });
+      return rows && rows[0] ? rows[0] : payload;
+    },
+
+    async deleteAttempt(attemptId) {
+      return request(`quiz_attempts?id=eq.${encodeURIComponent(attemptId)}`, {
+        method: 'DELETE',
+      });
+    },
+  };
+})();

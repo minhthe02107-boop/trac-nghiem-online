@@ -1,6 +1,8 @@
 (() => {
   const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
   const PAGE_SIZE = 5;
+  const LS_USER_KEY = 'quiz_web_user_v1';
+  const LS_HISTORY_KEY = 'quiz_web_history_v1';
 
   const SAMPLE_QUESTIONS = [
     {
@@ -141,8 +143,14 @@
   ];
 
   const state = {
+    currentUser: null,
+    sharedQuizzes: [],
+    historyAttempts: [],
     bank: [],
     meta: null,
+    attemptId: null,
+    sessionTitle: '',
+    quizId: null,
     sessionQuestions: [],
     answers: [],
     checked: [],
@@ -159,6 +167,9 @@
       $(id).classList.toggle('hidden', id !== viewId);
       $(id).classList.toggle('active', id === viewId);
     });
+    if (viewId === 'view-setup') {
+      loadHistory();
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -246,6 +257,17 @@
     $('file-name-display').textContent = meta.fileName;
     $('file-stats-display').textContent = `Tổng ${total} câu hỏi • Đã tự nhận diện đáp án: ${detected}/${total} câu`;
 
+    const titleInput = $('publish-title-input');
+    if (titleInput) {
+      titleInput.value = meta.title || meta.fileName.replace(/\.[^.]+$/, '');
+    }
+    const pubBox = $('publish-box');
+    if (pubBox) {
+      pubBox.classList.toggle('hidden', meta.sourceType === 'shared');
+    }
+    const pubStatus = $('publish-status');
+    if (pubStatus) pubStatus.classList.add('hidden');
+
     const warn = $('missing-warning');
     if (missing > 0) {
       warn.innerHTML = `Có <strong>${missing}</strong> câu chưa tự nhận diện được đáp án. Bạn có thể bấm <strong>"Xem / Sửa đáp án nhận diện"</strong> để bổ sung nhanh trước khi làm.`;
@@ -322,21 +344,37 @@
       });
     }
 
-    beginSession(pool);
+    beginSession(pool, {
+      quizId: state.meta?.quizId || null,
+      title: state.meta?.title || state.meta?.fileName || 'Bài trắc nghiệm',
+    });
   }
 
-  function beginSession(questions) {
+  function genUuid() {
+    if (crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === 'x' ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
+
+  function beginSession(questions, info = {}) {
+    state.attemptId = info.attemptId || genUuid();
+    state.quizId = info.quizId || null;
+    state.sessionTitle = info.title || 'Bài trắc nghiệm';
     state.sessionQuestions = questions;
-    state.answers = new Array(questions.length).fill(null);
-    state.checked = new Array(questions.length).fill(false);
-    state.currentIndex = 0;
-    state.currentPage = 0;
-    state.isFinalSubmitted = false;
+    state.answers = info.answers || new Array(questions.length).fill(null);
+    state.checked = info.checked || new Array(questions.length).fill(false);
+    state.currentIndex = info.currentIndex || 0;
+    state.currentPage = info.currentPage || 0;
+    state.isFinalSubmitted = Boolean(info.isFinalSubmitted);
 
     showView('view-quiz');
     renderQuizPage();
     renderNavigator();
     updateQuizToolbar();
+    saveProgress();
   }
 
   function updateQuizToolbar() {
@@ -473,6 +511,7 @@
             renderQuizPage();
             renderNavigator();
             updateQuizToolbar();
+            saveProgress();
           }
         });
       }
@@ -489,6 +528,7 @@
     renderQuizPage();
     renderNavigator();
     updateQuizToolbar();
+    saveProgress();
 
     const autoAdvance = $('opt-auto-advance')?.checked;
     if (!autoAdvance) return;
@@ -596,6 +636,7 @@
       });
       const remaining = state.answers.filter((a) => a === null).length;
       state.isFinalSubmitted = remaining === 0;
+      saveProgress();
       openReviewView();
     });
 
@@ -611,6 +652,7 @@
         if (ans !== null) state.checked[i] = true;
       });
       state.isFinalSubmitted = true;
+      saveProgress();
       openReviewView();
     });
 
@@ -898,9 +940,468 @@
       .replace(/"/g, '&quot;');
   }
 
+  // ==================== AUTH, SHARED QUIZZES, HISTORY & ADMIN ====================
+  let authMode = 'login';
+
+  function getLocalHistory() {
+    try {
+      return JSON.parse(localStorage.getItem(LS_HISTORY_KEY) || '[]');
+    } catch {
+      return [];
+    }
+  }
+
+  function setLocalHistory(list) {
+    try {
+      localStorage.setItem(LS_HISTORY_KEY, JSON.stringify(list.slice(0, 20)));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function saveProgress() {
+    if (!state.attemptId || !state.sessionQuestions.length) return;
+    let answered = 0;
+    let correct = 0;
+    state.sessionQuestions.forEach((q, i) => {
+      if (state.answers[i] !== null) {
+        answered++;
+        if (q.correctIndex !== null && state.answers[i] === q.correctIndex) correct++;
+      }
+    });
+
+    const record = {
+      id: state.attemptId,
+      username: state.currentUser ? state.currentUser.username : 'guest',
+      quiz_id: state.quizId || null,
+      quiz_title: state.sessionTitle || 'Bài trắc nghiệm',
+      session_questions: state.sessionQuestions,
+      answers: state.answers,
+      checked: state.checked,
+      current_index: state.currentIndex,
+      current_page: state.currentPage,
+      is_completed: state.isFinalSubmitted,
+      correct_count: correct,
+      answered_count: answered,
+      total_count: state.sessionQuestions.length,
+      updated_at: new Date().toISOString(),
+    };
+
+    // Always save locally so guests & offline refreshes never lose progress
+    const list = getLocalHistory();
+    const idx = list.findIndex((item) => item.id === record.id);
+    if (idx >= 0) {
+      list[idx] = record;
+    } else {
+      list.unshift(record);
+    }
+    setLocalHistory(list);
+
+    // Sync to Supabase if logged in
+    if (state.currentUser && window.QuizDB) {
+      window.QuizDB.upsertAttempt(record).catch(() => {});
+    }
+  }
+
+  async function loadHistory() {
+    let items = getLocalHistory();
+    if (state.currentUser && window.QuizDB) {
+      try {
+        const remote = await window.QuizDB.listAttempts(state.currentUser.username);
+        const byId = new Map();
+        for (const r of remote) byId.set(r.id, r);
+        for (const l of items) {
+          if (l.username === state.currentUser.username || l.username === 'guest') {
+            const existing = byId.get(l.id);
+            if (!existing || new Date(l.updated_at) > new Date(existing.updated_at)) {
+              byId.set(l.id, l);
+            }
+          }
+        }
+        items = Array.from(byId.values()).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+      } catch {
+        // fallback to local history
+      }
+    }
+    state.historyAttempts = items;
+    renderHistoryList();
+  }
+
+  function renderHistoryList() {
+    const card = $('history-card');
+    const listEl = $('history-list');
+    if (!state.historyAttempts.length) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+    listEl.innerHTML = '';
+
+    state.historyAttempts.slice(0, 8).forEach((item) => {
+      const row = document.createElement('div');
+      row.className = 'shared-item';
+      const dateStr = new Date(item.updated_at).toLocaleString('vi-VN');
+      const statusHtml = item.is_completed
+        ? `<span class="badge badge-success">Hoàn thành: ${item.correct_count}/${item.total_count} đúng</span>`
+        : `<span class="badge badge-warning">Đang làm dở: ${item.answered_count}/${item.total_count} câu</span>`;
+
+      row.innerHTML = `
+        <div>
+          <div class="shared-item-title">${escapeHtml(item.quiz_title)}</div>
+          <div class="shared-item-meta">
+            ${statusHtml}
+            <span>Cập nhật: ${dateStr}</span>
+          </div>
+        </div>
+        <div class="shared-item-actions">
+          <button type="button" class="btn btn-primary btn-sm btn-resume-item">
+            ${item.is_completed ? '👁 Xem lại' : '▶ Làm tiếp'}
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm btn-del-item">✕</button>
+        </div>
+      `;
+
+      row.querySelector('.btn-resume-item').addEventListener('click', () => {
+        state.attemptId = item.id;
+        state.quizId = item.quiz_id || null;
+        state.sessionTitle = item.quiz_title;
+        state.sessionQuestions = item.session_questions;
+        state.answers = item.answers;
+        state.checked = item.checked;
+        state.currentIndex = item.current_index || 0;
+        state.currentPage = item.current_page || 0;
+        state.isFinalSubmitted = Boolean(item.is_completed);
+
+        if (state.isFinalSubmitted) {
+          openReviewView();
+        } else {
+          const firstUnanswered = state.answers.findIndex((a) => a === null);
+          const target = firstUnanswered !== -1 ? firstUnanswered : state.currentIndex;
+          showView('view-quiz');
+          goToQuestion(target, true);
+          updateQuizToolbar();
+        }
+      });
+
+      row.querySelector('.btn-del-item').addEventListener('click', async () => {
+        const filtered = getLocalHistory().filter((x) => x.id !== item.id);
+        setLocalHistory(filtered);
+        if (state.currentUser && window.QuizDB) {
+          window.QuizDB.deleteAttempt(item.id).catch(() => {});
+        }
+        loadHistory();
+      });
+
+      listEl.appendChild(row);
+    });
+  }
+
+  async function loadSharedQuizzes() {
+    const listEl = $('shared-quizzes-list');
+    if (!window.QuizDB) return;
+    listEl.innerHTML = '<div class="muted small">Đang tải danh sách bài trắc nghiệm...</div>';
+    try {
+      const quizzes = await window.QuizDB.listQuizzes();
+      state.sharedQuizzes = quizzes || [];
+      renderSharedQuizzes();
+    } catch (err) {
+      listEl.innerHTML = `<div class="muted small">Không tải được kho đề chung (${escapeHtml(err.message)}).</div>`;
+    }
+  }
+
+  function renderSharedQuizzes() {
+    const listEl = $('shared-quizzes-list');
+    if (!state.sharedQuizzes.length) {
+      listEl.innerHTML = '<div class="muted small">Chưa có bài trắc nghiệm nào được đăng. Hãy tải file lên và đăng bài đầu tiên!</div>';
+      return;
+    }
+    listEl.innerHTML = '';
+
+    state.sharedQuizzes.forEach((qz) => {
+      const row = document.createElement('div');
+      row.className = 'shared-item';
+      const dateStr = new Date(qz.created_at).toLocaleDateString('vi-VN');
+      const canDelete =
+        state.currentUser && (state.currentUser.role === 'admin' || state.currentUser.username === qz.author_username);
+
+      row.innerHTML = `
+        <div>
+          <div class="shared-item-title">${escapeHtml(qz.title)}</div>
+          <div class="shared-item-meta">
+            <span>📝 ${qz.question_count} câu</span>
+            <span>👤 Đăng bởi: <strong>${escapeHtml(qz.author_username)}</strong></span>
+            <span>📅 ${dateStr}</span>
+          </div>
+        </div>
+        <div class="shared-item-actions">
+          <button type="button" class="btn btn-primary btn-sm btn-take-shared">Làm bài →</button>
+          ${canDelete ? '<button type="button" class="btn btn-ghost btn-sm btn-del-shared">Xóa</button>' : ''}
+        </div>
+      `;
+
+      row.querySelector('.btn-take-shared').addEventListener('click', () => {
+        const cloned = (qz.questions || []).map((q) => ({ ...q, options: [...(q.options || [])] }));
+        loadBank(cloned, {
+          quizId: qz.id,
+          title: qz.title,
+          fileName: qz.title,
+          sourceType: 'shared',
+          total: cloned.length,
+          detectedCount: cloned.filter((q) => q.correctIndex !== null).length,
+          missingCount: 0,
+        });
+        $('config-panel').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+
+      const delBtn = row.querySelector('.btn-del-shared');
+      if (delBtn) {
+        delBtn.addEventListener('click', async () => {
+          if (!confirm(`Xóa bài "${qz.title}" khỏi kho chung?`)) return;
+          await window.QuizDB.deleteQuiz(qz.id);
+          loadSharedQuizzes();
+        });
+      }
+
+      listEl.appendChild(row);
+    });
+  }
+
+  function renderTopbar() {
+    const actions = $('topbar-actions');
+    actions.innerHTML = '';
+    const u = state.currentUser;
+
+    if (!u) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-primary btn-sm';
+      btn.textContent = 'Đăng nhập / Đăng ký';
+      btn.addEventListener('click', () => openAuthModal('login'));
+      actions.appendChild(btn);
+      return;
+    }
+
+    const statusBadge =
+      u.role === 'admin'
+        ? '<span class="badge badge-info">Admin</span>'
+        : u.status === 'approved'
+          ? '<span class="badge badge-success">Đã duyệt</span>'
+          : u.status === 'rejected'
+            ? '<span class="badge badge-danger">Từ chối</span>'
+            : '<span class="badge badge-warning">Chờ duyệt</span>';
+
+    const pill = document.createElement('div');
+    pill.className = 'user-pill';
+    pill.innerHTML = `👤 ${escapeHtml(u.username)} ${statusBadge}`;
+    actions.appendChild(pill);
+
+    if (u.role === 'admin') {
+      const adminBtn = document.createElement('button');
+      adminBtn.type = 'button';
+      adminBtn.className = 'btn btn-warning btn-sm';
+      adminBtn.textContent = '🛡 Duyệt tài khoản';
+      adminBtn.addEventListener('click', openAdminModal);
+      actions.appendChild(adminBtn);
+    }
+
+    const logoutBtn = document.createElement('button');
+    logoutBtn.type = 'button';
+    logoutBtn.className = 'btn btn-ghost btn-sm';
+    logoutBtn.textContent = 'Đăng xuất';
+    logoutBtn.addEventListener('click', () => {
+      state.currentUser = null;
+      localStorage.removeItem(LS_USER_KEY);
+      renderTopbar();
+      renderSharedQuizzes();
+      loadHistory();
+    });
+    actions.appendChild(logoutBtn);
+  }
+
+  function openAuthModal(mode = 'login', notice = '') {
+    authMode = mode;
+    $('tab-login').classList.toggle('active', mode === 'login');
+    $('tab-register').classList.toggle('active', mode === 'register');
+    $('btn-auth-submit').textContent = mode === 'login' ? 'Đăng nhập' : 'Đăng ký tài khoản';
+    const msg = $('auth-msg');
+    if (notice) {
+      msg.textContent = notice;
+      msg.className = 'alert alert-warning';
+      msg.classList.remove('hidden');
+    } else {
+      msg.classList.add('hidden');
+    }
+    $('modal-auth').classList.remove('hidden');
+    $('auth-username').focus();
+  }
+
+  async function openAdminModal() {
+    $('modal-admin').classList.remove('hidden');
+    const listEl = $('admin-users-list');
+    listEl.innerHTML = '<div class="muted small">Đang tải danh sách tài khoản...</div>';
+    try {
+      const users = await window.QuizDB.listUsers();
+      listEl.innerHTML = '';
+      const nonAdmins = users.filter((u) => u.role !== 'admin');
+      if (!nonAdmins.length) {
+        listEl.innerHTML = '<div class="muted small">Chưa có người dùng nào đăng ký.</div>';
+        return;
+      }
+      nonAdmins.forEach((u) => {
+        const row = document.createElement('div');
+        row.className = 'admin-user-row';
+        const stBadge =
+          u.status === 'approved'
+            ? '<span class="badge badge-success">Đã duyệt</span>'
+            : u.status === 'rejected'
+              ? '<span class="badge badge-danger">Đã từ chối</span>'
+              : '<span class="badge badge-warning">Chờ duyệt</span>';
+
+        row.innerHTML = `
+          <div>
+            <strong>${escapeHtml(u.username)}</strong> ${stBadge}
+            <div class="muted small">Đăng ký: ${new Date(u.created_at).toLocaleString('vi-VN')}</div>
+          </div>
+          <div class="shared-item-actions">
+            ${u.status !== 'approved' ? '<button type="button" class="btn btn-primary btn-sm btn-approve">✓ Duyệt</button>' : ''}
+            ${u.status !== 'rejected' ? '<button type="button" class="btn btn-outline btn-sm btn-reject">✕ Từ chối</button>' : ''}
+          </div>
+        `;
+
+        const appBtn = row.querySelector('.btn-approve');
+        if (appBtn) {
+          appBtn.addEventListener('click', async () => {
+            await window.QuizDB.updateUserStatus(u.id, 'approved');
+            openAdminModal();
+          });
+        }
+        const rejBtn = row.querySelector('.btn-reject');
+        if (rejBtn) {
+          rejBtn.addEventListener('click', async () => {
+            await window.QuizDB.updateUserStatus(u.id, 'rejected');
+            openAdminModal();
+          });
+        }
+        listEl.appendChild(row);
+      });
+    } catch (err) {
+      listEl.innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  async function initAuthAndCommunity() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LS_USER_KEY) || 'null');
+      if (saved && saved.username && window.QuizDB) {
+        const fresh = await window.QuizDB.getUserByUsername(saved.username);
+        if (fresh) {
+          state.currentUser = fresh;
+          localStorage.setItem(LS_USER_KEY, JSON.stringify(fresh));
+        }
+      }
+    } catch {
+      state.currentUser = null;
+    }
+
+    renderTopbar();
+    loadSharedQuizzes();
+    loadHistory();
+
+    $('btn-refresh-shared').addEventListener('click', loadSharedQuizzes);
+    $('btn-refresh-history').addEventListener('click', loadHistory);
+
+    // Auth modal handlers
+    $('tab-login').addEventListener('click', () => openAuthModal('login'));
+    $('tab-register').addEventListener('click', () => openAuthModal('register'));
+    const closeAuth = () => $('modal-auth').classList.add('hidden');
+    $('btn-close-auth').addEventListener('click', closeAuth);
+    $('modal-auth-backdrop').addEventListener('click', closeAuth);
+
+    $('auth-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const username = $('auth-username').value;
+      const password = $('auth-password').value;
+      const msg = $('auth-msg');
+      msg.classList.add('hidden');
+
+      try {
+        if (authMode === 'login') {
+          const user = await window.QuizDB.loginUser(username, password);
+          state.currentUser = user;
+          localStorage.setItem(LS_USER_KEY, JSON.stringify(user));
+          closeAuth();
+          renderTopbar();
+          renderSharedQuizzes();
+          loadHistory();
+        } else {
+          await window.QuizDB.registerUser(username, password);
+          msg.textContent = 'Đăng ký thành công! Tài khoản đang chờ Admin (hizruka) duyệt để được đăng bài. Bạn có thể đăng nhập ngay để làm bài và lưu lịch sử.';
+          msg.className = 'alert alert-success';
+          msg.classList.remove('hidden');
+        }
+      } catch (err) {
+        msg.textContent = err.message || 'Có lỗi xảy ra.';
+        msg.className = 'alert alert-error';
+        msg.classList.remove('hidden');
+      }
+    });
+
+    // Admin modal handlers
+    const closeAdmin = () => $('modal-admin').classList.add('hidden');
+    $('btn-close-admin').addEventListener('click', closeAdmin);
+    $('btn-done-admin').addEventListener('click', closeAdmin);
+    $('modal-admin-backdrop').addEventListener('click', closeAdmin);
+    $('btn-refresh-admin').addEventListener('click', openAdminModal);
+
+    // Publish quiz to shared library
+    $('btn-publish-quiz').addEventListener('click', async () => {
+      const pubStatus = $('publish-status');
+      pubStatus.classList.add('hidden');
+
+      if (!state.currentUser) {
+        openAuthModal('login', 'Vui lòng đăng nhập bằng tài khoản đã được Admin duyệt để đăng bài.');
+        return;
+      }
+      if (state.currentUser.role !== 'admin' && state.currentUser.status !== 'approved') {
+        pubStatus.textContent =
+          state.currentUser.status === 'rejected'
+            ? 'Tài khoản của bạn đã bị từ chối quyền đăng bài.'
+            : 'Tài khoản của bạn đang chờ Admin (hizruka) duyệt mới có thể đăng bài lên kho chung.';
+        pubStatus.className = 'alert alert-warning';
+        pubStatus.classList.remove('hidden');
+        return;
+      }
+
+      const title = $('publish-title-input').value.trim();
+      if (!title) {
+        pubStatus.textContent = 'Vui lòng nhập tiêu đề bài trắc nghiệm trước khi đăng.';
+        pubStatus.className = 'alert alert-warning';
+        pubStatus.classList.remove('hidden');
+        return;
+      }
+
+      try {
+        await window.QuizDB.publishQuiz({
+          title,
+          author_username: state.currentUser.username,
+          questions: state.bank,
+        });
+        pubStatus.textContent = `Đã đăng bài "${title}" lên kho chung! Mọi người đều có thể vào làm ngay.`;
+        pubStatus.className = 'alert alert-success';
+        pubStatus.classList.remove('hidden');
+        loadSharedQuizzes();
+      } catch (err) {
+        pubStatus.textContent = `Lỗi khi đăng bài: ${err.message}`;
+        pubStatus.className = 'alert alert-error';
+        pubStatus.classList.remove('hidden');
+      }
+    });
+  }
+
   initUploadHandlers();
   initConfigControls();
   initQuizControls();
   initReviewControls();
   initInspectModal();
+  initAuthAndCommunity();
 })();

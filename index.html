@@ -8,6 +8,7 @@
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" defer></script>
+  <script src="supabase-client.js" defer></script>
   <script src="parser.js" defer></script>
   <script src="app.js" defer></script>
 </head>
@@ -28,6 +29,32 @@
   <main class="container main-content">
     <!-- VIEW 1: SETUP / UPLOAD -->
     <section id="view-setup" class="view active">
+      <!-- RESUME / HISTORY CARD -->
+      <div id="history-card" class="config-card hidden">
+        <div class="section-head">
+          <div>
+            <h2>🕒 Lịch sử &amp; Bài đang làm dở</h2>
+            <p class="muted small">Thoát ra vào lại vẫn giữ nguyên tiến độ các câu đã làm.</p>
+          </div>
+          <button type="button" id="btn-refresh-history" class="btn btn-ghost btn-sm">↻ Làm mới</button>
+        </div>
+        <div id="history-list" class="shared-list"></div>
+      </div>
+
+      <!-- SHARED QUIZZES FROM COMMUNITY / ADMIN -->
+      <div id="shared-quizzes-card" class="config-card">
+        <div class="section-head">
+          <div>
+            <h2>📚 Kho bài trắc nghiệm đã đăng</h2>
+            <p class="muted small">Mọi người đều có thể vào xem và chọn số câu để làm ngay.</p>
+          </div>
+          <button type="button" id="btn-refresh-shared" class="btn btn-outline btn-sm">↻ Tải lại danh sách</button>
+        </div>
+        <div id="shared-quizzes-list" class="shared-list">
+          <div class="muted small">Đang tải danh sách bài trắc nghiệm...</div>
+        </div>
+      </div>
+
       <div class="hero-card">
         <h1>Đưa file trắc nghiệm lên &amp; bắt đầu ngay</h1>
         <p class="muted">
@@ -93,10 +120,17 @@
         </div>
 
         <div class="config-footer">
+          <div id="publish-box" class="publish-box">
+            <input type="text" id="publish-title-input" class="text-input" placeholder="Nhập tiêu đề bài để đăng lên kho chung..." />
+            <button type="button" id="btn-publish-quiz" class="btn btn-secondary">
+              🌐 Đăng lên kho chung
+            </button>
+          </div>
           <button type="button" id="btn-start-quiz" class="btn btn-primary btn-lg">
             Bắt đầu làm bài →
           </button>
         </div>
+        <div id="publish-status" class="alert hidden"></div>
       </div>
 
       <!-- FORMAT GUIDE -->
@@ -257,6 +291,56 @@ D. Hải Phòng</pre>
       <div class="modal-body" id="inspect-list"></div>
       <div class="modal-footer">
         <button type="button" id="btn-save-inspect" class="btn btn-primary">Xong</button>
+      </div>
+    </div>
+  </div>
+  <!-- MODAL: AUTH (LOGIN / REGISTER) -->
+  <div id="modal-auth" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-auth-title">
+    <div class="modal-backdrop" id="modal-auth-backdrop"></div>
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-auth-title">Tài khoản</h3>
+          <p class="muted small">Đăng nhập để lưu lịch sử đồng bộ hoặc đăng bài (sau khi Admin duyệt).</p>
+        </div>
+        <button type="button" id="btn-close-auth" class="btn btn-ghost">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="filter-tabs" style="margin-bottom:4px">
+          <button type="button" class="tab-btn active" id="tab-login">Đăng nhập</button>
+          <button type="button" class="tab-btn" id="tab-register">Đăng ký</button>
+        </div>
+        <form id="auth-form" class="auth-form">
+          <div>
+            <label class="config-label" for="auth-username">Tên tài khoản</label>
+            <input type="text" id="auth-username" class="text-input" placeholder="Ví dụ: minh123" required minlength="3" />
+          </div>
+          <div>
+            <label class="config-label" for="auth-password">Mật khẩu</label>
+            <input type="password" id="auth-password" class="text-input" placeholder="Nhập mật khẩu..." required minlength="4" />
+          </div>
+          <div id="auth-msg" class="alert hidden"></div>
+          <button type="submit" id="btn-auth-submit" class="btn btn-primary" style="width:100%">Đăng nhập</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADMIN APPROVAL -->
+  <div id="modal-admin" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-admin-title">
+    <div class="modal-backdrop" id="modal-admin-backdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-admin-title">🛡 Quản lý duyệt tài khoản</h3>
+          <p class="muted small">Chỉ tài khoản được bạn duyệt mới có quyền đăng bài trắc nghiệm lên kho chung.</p>
+        </div>
+        <button type="button" id="btn-close-admin" class="btn btn-ghost">✕</button>
+      </div>
+      <div class="modal-body" id="admin-users-list"></div>
+      <div class="modal-footer">
+        <button type="button" id="btn-refresh-admin" class="btn btn-outline">↻ Tải lại</button>
+        <button type="button" id="btn-done-admin" class="btn btn-primary" style="margin-left:8px">Đóng</button>
       </div>
     </div>
   </div>
