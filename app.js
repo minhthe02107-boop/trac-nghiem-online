@@ -548,37 +548,14 @@ ${chunks[cIdx]}`;
   function buildSessionPages(questions, pageSize = 1) {
     const pages = [];
     const safeSize = Math.max(1, Math.min(5, Number(pageSize) || 1));
-    const units = groupQuestionsIntoUnits(questions);
-    let idxCursor = 0;
-    let normalBuf = [];
-
-    const flushNormal = () => {
-      if (normalBuf.length > 0) {
-        pages.push({ isScenario: false, indices: normalBuf });
-        normalBuf = [];
+    for (let i = 0; i < questions.length; i += safeSize) {
+      const indices = [];
+      for (let j = i; j < Math.min(questions.length, i + safeSize); j++) {
+        indices.push(j);
       }
-    };
-
-    units.forEach((unit) => {
-      const unitIndices = unit.map(() => idxCursor++);
-      const isScenarioUnit = Boolean(unit[0].groupId || unit[0].groupPassage || unit.length > 1);
-      if (isScenarioUnit) {
-        flushNormal();
-        pages.push({
-          isScenario: true,
-          groupTitle: unit[0].groupTitle || 'Bộ câu hỏi tình huống',
-          groupPassage: unit[0].groupPassage || '',
-          indices: unitIndices,
-        });
-      } else {
-        normalBuf.push(unitIndices[0]);
-        if (normalBuf.length >= safeSize) {
-          flushNormal();
-        }
-      }
-    });
-    flushNormal();
-    return pages.length ? pages : [{ isScenario: false, indices: [] }];
+      pages.push({ indices });
+    }
+    return pages.length ? pages : [{ indices: [] }];
   }
 
   function initConfigControls() {
@@ -778,20 +755,17 @@ ${chunks[cIdx]}`;
     const total = state.sessionQuestions.length;
     const totalPages = getTotalPages();
     state.currentPage = Math.max(0, Math.min(totalPages - 1, state.currentPage));
-    const page = state.pages[state.currentPage] || { isScenario: false, indices: [] };
+    const page = state.pages[state.currentPage] || { indices: [] };
     const indices = page.indices || [];
     const firstIdx = indices.length ? indices[0] : 0;
     const lastIdx = indices.length ? indices[indices.length - 1] : 0;
 
-    if (page.isScenario) {
-      $('quiz-page-badge').textContent =
-        indices.length > 1
-          ? `📖 Tình huống (Câu ${firstIdx + 1}–${lastIdx + 1} / ${total})`
-          : `📖 Tình huống (Câu ${firstIdx + 1} / ${total})`;
-    } else if (indices.length > 1) {
-      $('quiz-page-badge').textContent = `Trang ${state.currentPage + 1}/${totalPages} (Câu ${firstIdx + 1}–${lastIdx + 1})`;
+    if (indices.length > 1) {
+      $('quiz-page-badge').textContent = `Trang ${state.currentPage + 1}/${totalPages} (Câu ${firstIdx + 1}–${lastIdx + 1} / ${total})`;
     } else {
-      $('quiz-page-badge').textContent = `Câu ${firstIdx + 1} / ${total}`;
+      const singleQ = state.sessionQuestions[firstIdx];
+      const isSc = Boolean(singleQ && (singleQ.groupId || singleQ.groupPassage));
+      $('quiz-page-badge').textContent = isSc ? `📖 Câu tình huống ${firstIdx + 1} / ${total}` : `Câu ${firstIdx + 1} / ${total}`;
     }
 
     const pageAnswered = indices.filter((i) => state.answers[i] !== null).length;
@@ -808,24 +782,42 @@ ${chunks[cIdx]}`;
     const listEl = $('quiz-page-questions');
     listEl.innerHTML = '';
 
-    if (page.isScenario) {
-      const scCard = document.createElement('div');
-      scCard.className = 'scenario-passage-card';
-      scCard.innerHTML = `
-        <div class="scenario-passage-head">
-          <span class="scenario-passage-title">📖 ${escapeHtml(page.groupTitle || 'Bộ câu hỏi tình huống')}</span>
-          <span class="badge badge-info">${indices.length} câu liên tiếp trong 1 trang</span>
-        </div>
-        ${page.groupPassage ? `<div class="scenario-passage-body">${escapeHtml(page.groupPassage)}</div>` : ''}
-      `;
-      listEl.appendChild(scCard);
-    }
+    let lastShownGroupKey = null;
 
     for (const idx of indices) {
       const q = state.sessionQuestions[idx];
       const userAns = state.answers[idx];
       const isChecked = state.checked[idx];
       const isFocused = idx === state.currentIndex;
+
+      if (q && (q.groupId || q.groupPassage)) {
+        const groupKey = q.groupId || q.groupPassage;
+        if (groupKey !== lastShownGroupKey) {
+          const groupIndices = q.groupId
+            ? state.sessionQuestions.reduce((acc, item, i) => {
+                if (item.groupId === q.groupId) acc.push(i);
+                return acc;
+              }, [])
+            : [idx];
+          const scCard = document.createElement('div');
+          scCard.className = 'scenario-passage-card';
+          const rangeBadge =
+            groupIndices.length > 1
+              ? `Bộ tình huống: Câu ${groupIndices[0] + 1}–${groupIndices[groupIndices.length - 1] + 1}`
+              : 'Câu hỏi tình huống';
+          scCard.innerHTML = `
+            <div class="scenario-passage-head">
+              <span class="scenario-passage-title">📖 ${escapeHtml(q.groupTitle || 'Nội dung tình huống')}</span>
+              <span class="badge badge-info">${rangeBadge}</span>
+            </div>
+            ${q.groupPassage ? `<div class="scenario-passage-body">${escapeHtml(q.groupPassage)}</div>` : ''}
+          `;
+          listEl.appendChild(scCard);
+          lastShownGroupKey = groupKey;
+        }
+      } else {
+        lastShownGroupKey = null;
+      }
 
       const card = document.createElement('div');
       card.id = `q-card-${idx}`;
