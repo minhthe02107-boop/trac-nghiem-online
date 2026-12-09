@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trắc Nghiệm Linh Hoạt — Tự Động Nhận Diện Đáp Án</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" defer></script>
+  <script src="parser.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand" id="brand-home" role="button" tabindex="0">
+        <span class="brand-icon">✓</span>
+        <div>
+          <div class="brand-title">Trắc Nghiệm Linh Hoạt</div>
+          <div class="brand-sub">Tự nhận diện đáp án • Dừng kiểm tra bất cứ lúc nào</div>
+        </div>
+      </div>
+      <div class="topbar-actions" id="topbar-actions"></div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- VIEW 1: SETUP / UPLOAD -->
+    <section id="view-setup" class="view active">
+      <div class="hero-card">
+        <h1>Đưa file trắc nghiệm lên &amp; bắt đầu ngay</h1>
+        <p class="muted">
+          Hỗ trợ <strong>.docx</strong> (tự nhận biết đáp án tô màu, highlight, gạch chân, in đậm, hoặc bảng đáp án),
+          <strong>.pdf</strong>, <strong>.txt / .md</strong>, <strong>.xlsx / .csv</strong> và <strong>.json</strong>.
+        </p>
+
+        <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Chọn hoặc kéo thả file trắc nghiệm">
+          <div class="drop-icon">📄</div>
+          <div class="drop-title">Kéo thả file vào đây hoặc bấm để chọn file</div>
+          <div class="drop-hint">Định dạng: .docx, .pdf, .txt, .md, .xlsx, .xls, .csv, .json</div>
+          <input type="file" id="file-input" accept=".docx,.pdf,.txt,.md,.xlsx,.xls,.csv,.json" hidden />
+        </div>
+
+        <div class="sample-bar">
+          <span>Chưa có file sẵn?</span>
+          <button type="button" id="btn-load-sample" class="btn btn-secondary btn-sm">
+            ⚡ Dùng thử đề mẫu (15 câu)
+          </button>
+        </div>
+
+        <div id="parse-error" class="alert alert-error hidden"></div>
+      </div>
+
+      <!-- FILE SUMMARY & QUIZ CONFIG (shown after file loaded) -->
+      <div id="config-panel" class="config-card hidden">
+        <div class="config-header">
+          <div>
+            <div class="badge badge-info" id="file-type-badge">DOCX</div>
+            <h2 id="file-name-display" class="file-name">de-thi.docx</h2>
+            <p id="file-stats-display" class="muted"></p>
+          </div>
+          <button type="button" id="btn-inspect-answers" class="btn btn-outline btn-sm">
+            🔍 Xem / Sửa đáp án nhận diện
+          </button>
+        </div>
+
+        <div id="missing-warning" class="alert alert-warning hidden"></div>
+
+        <div class="config-grid">
+          <div class="config-group">
+            <label for="question-count-range" class="config-label">
+              Số câu muốn làm: <strong id="question-count-label" class="accent-text">10</strong> / <span id="question-total-label">10</span> câu
+            </label>
+            <div class="count-controls">
+              <input type="range" id="question-count-range" min="1" max="10" value="10" />
+              <input type="number" id="question-count-input" min="1" max="10" value="10" class="num-input" />
+            </div>
+            <div class="preset-pills" id="preset-pills"></div>
+          </div>
+
+          <div class="config-group">
+            <div class="config-label">Tùy chọn làm bài</div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="opt-shuffle-questions" checked />
+              <span>Xáo trộn thứ tự câu hỏi</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="opt-shuffle-options" />
+              <span>Xáo trộn thứ tự đáp án (A, B, C, D)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="config-footer">
+          <button type="button" id="btn-start-quiz" class="btn btn-primary btn-lg">
+            Bắt đầu làm bài →
+          </button>
+        </div>
+      </div>
+
+      <!-- FORMAT GUIDE -->
+      <details class="guide-card">
+        <summary>💡 Mẹo định dạng để nhận diện đáp án chính xác 100%</summary>
+        <div class="guide-grid">
+          <div>
+            <h4>1. File Word (.docx)</h4>
+            <ul>
+              <li>Tô nền (Highlight), đổi màu chữ (đỏ/xanh), gạch chân, hoặc in đậm <strong>duy nhất đáp án đúng</strong>.</li>
+              <li>Hoặc đánh dấu <code>*A.</code> ở đầu đáp án đúng.</li>
+              <li>Hoặc có mục <code>ĐÁP ÁN</code> / bảng đáp án ở cuối file (VD: <code>1.A 2.B 3.C</code>).</li>
+            </ul>
+          </div>
+          <div>
+            <h4>2. File Text (.txt, .md)</h4>
+            <pre>Câu 1: Thủ đô của Việt Nam là gì?
+A. TP. Hồ Chí Minh
+*B. Hà Nội
+C. Đà Nẵng
+D. Hải Phòng</pre>
+          </div>
+          <div>
+            <h4>3. File Excel / CSV (.xlsx, .csv)</h4>
+            <ul>
+              <li>Các cột: <code>Câu hỏi</code> | <code>A</code> | <code>B</code> | <code>C</code> | <code>D</code> | <code>Đáp án</code> | <code>Giải thích</code> (tùy chọn).</li>
+              <li>Cột Đáp án điền <code>A</code>, <code>B</code>, <code>C</code>, <code>D</code> hoặc nội dung đáp án.</li>
+            </ul>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- VIEW 2: QUIZ TAKING -->
+    <section id="view-quiz" class="view hidden">
+      <div class="quiz-toolbar">
+        <div class="progress-wrap">
+          <div class="progress-text">
+            Đã chọn: <strong id="quiz-answered-count">0</strong> / <span id="quiz-total-count">0</span> câu
+            <span id="quiz-checked-badge" class="badge badge-success hidden"></span>
+          </div>
+          <div class="progress-bar">
+            <div id="quiz-progress-fill" class="progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="toolbar-buttons">
+          <button type="button" id="btn-pause-check" class="btn btn-warning">
+            ⏸ Dừng &amp; Kiểm tra câu đã làm
+          </button>
+          <button type="button" id="btn-finish-quiz" class="btn btn-primary">
+            ✓ Nộp bài
+          </button>
+        </div>
+      </div>
+
+      <div class="quiz-layout">
+        <div class="quiz-main-col">
+          <div class="page-bar">
+            <span class="q-badge" id="quiz-page-badge">Trang 1 / 3 (Câu 1 - 5)</span>
+            <label class="checkbox-row small" style="margin:0">
+              <input type="checkbox" id="opt-auto-advance" checked />
+              <span>Tự chuyển câu &amp; sang trang khi chọn</span>
+            </label>
+          </div>
+
+          <div id="quiz-page-questions" class="page-questions-list"></div>
+
+          <div class="page-nav-footer">
+            <button type="button" id="btn-prev-page" class="btn btn-outline">← Trang trước</button>
+            <span class="muted small" id="quiz-page-summary"></span>
+            <button type="button" id="btn-next-page" class="btn btn-primary">Trang tiếp →</button>
+          </div>
+        </div>
+
+        <aside class="navigator-card">
+          <div class="nav-header">
+            <h3>Bảng câu hỏi</h3>
+            <span class="muted small">Bấm số để chuyển câu</span>
+          </div>
+          <div class="nav-grid" id="q-nav-grid"></div>
+          <div class="nav-legend">
+            <div><span class="dot dot-empty"></span> Chưa làm</div>
+            <div><span class="dot dot-selected"></span> Đã chọn</div>
+            <div><span class="dot dot-correct"></span> Đã kiểm tra: Đúng</div>
+            <div><span class="dot dot-wrong"></span> Đã kiểm tra: Sai</div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VIEW 3: CHECKPOINT / FINAL REVIEW -->
+    <section id="view-review" class="view hidden">
+      <div class="review-header-card">
+        <div>
+          <div class="badge" id="review-mode-badge">Kiểm tra giữa chừng</div>
+          <h2 id="review-title">Kết quả các câu đã làm</h2>
+          <p id="review-subtitle" class="muted"></p>
+        </div>
+        <div class="review-actions">
+          <button type="button" id="btn-resume-quiz" class="btn btn-primary btn-lg hidden">
+            ▶ Làm tiếp các câu còn lại (<span id="resume-remaining-count">0</span> câu)
+          </button>
+          <button type="button" id="btn-retry-wrong" class="btn btn-warning hidden">
+            ↻ Làm lại các câu sai (<span id="retry-wrong-count">0</span>)
+          </button>
+          <button type="button" id="btn-new-session" class="btn btn-outline">
+            ↺ Chọn đề / Số câu mới
+          </button>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-val" id="stat-answered">0</div>
+          <div class="stat-lbl">Đã làm</div>
+        </div>
+        <div class="stat-box stat-correct">
+          <div class="stat-val" id="stat-correct">0</div>
+          <div class="stat-lbl">Làm đúng</div>
+        </div>
+        <div class="stat-box stat-wrong">
+          <div class="stat-val" id="stat-wrong">0</div>
+          <div class="stat-lbl">Làm sai</div>
+        </div>
+        <div class="stat-box stat-remaining">
+          <div class="stat-val" id="stat-remaining">0</div>
+          <div class="stat-lbl">Chưa làm</div>
+        </div>
+        <div class="stat-box stat-accuracy">
+          <div class="stat-val" id="stat-accuracy">0%</div>
+          <div class="stat-lbl">Tỉ lệ đúng (trên câu đã làm)</div>
+        </div>
+      </div>
+
+      <div class="filter-tabs" id="review-filters">
+        <button type="button" class="tab-btn active" data-filter="all">Tất cả (<span id="cnt-all">0</span>)</button>
+        <button type="button" class="tab-btn" data-filter="wrong">Làm sai (<span id="cnt-wrong">0</span>)</button>
+        <button type="button" class="tab-btn" data-filter="correct">Làm đúng (<span id="cnt-correct">0</span>)</button>
+        <button type="button" class="tab-btn" data-filter="unanswered">Chưa làm (<span id="cnt-unanswered">0</span>)</button>
+      </div>
+
+      <div id="review-list" class="review-list"></div>
+    </section>
+  </main>
+
+  <!-- MODAL: INSPECT / EDIT DETECTED ANSWERS -->
+  <div id="modal-inspect" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-inspect-title">
+    <div class="modal-backdrop" id="modal-inspect-backdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-inspect-title">Kiểm tra đáp án tự động nhận diện</h3>
+          <p class="muted small">Bạn có thể bấm chọn lại đáp án đúng nếu file gốc đánh dấu chưa rõ.</p>
+        </div>
+        <button type="button" id="btn-close-inspect" class="btn btn-ghost">✕</button>
+      </div>
+      <div class="modal-body" id="inspect-list"></div>
+      <div class="modal-footer">
+        <button type="button" id="btn-save-inspect" class="btn btn-primary">Xong</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,29 @@
+Câu 1: Ngôn ngữ nào chạy trực tiếp trong trình duyệt web?
+A. Python
+*B. JavaScript
+C. C++
+D. Rust
+
+Câu 2: HTTP status code 404 có nghĩa là gì?
+A. Thành công
+B. Lỗi máy chủ
+*C. Không tìm thấy tài nguyên
+D. Chưa xác thực
+
+Câu 3: Trong Git, lệnh nào dùng để kiểm tra trạng thái các file thay đổi?
+A. git log
+*B. git status
+C. git commit
+D. git push
+
+Câu 4: Đâu là hệ quản trị cơ sở dữ liệu quan hệ?
+A. MongoDB
+B. Redis
+*C. PostgreSQL
+D. Memcached
+
+Câu 5: 1 Byte bằng bao nhiêu Bit?
+A. 4
+*B. 8
+C. 16
+D. 32
