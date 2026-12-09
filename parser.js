@@ -38,13 +38,29 @@
       const buf = await file.arrayBuffer();
       return parseDocx(buf, name);
     }
+    if (ext === 'doc') {
+      const buf = await file.arrayBuffer();
+      return parseDoc(buf, name);
+    }
+    if (ext === 'odt') {
+      const buf = await file.arrayBuffer();
+      return parseOdt(buf, name);
+    }
     if (ext === 'pdf') {
       const buf = await file.arrayBuffer();
       return parsePdf(buf, name);
     }
-    if (ext === 'xlsx' || ext === 'xls' || ext === 'csv') {
+    if (ext === 'xlsx' || ext === 'xls' || ext === 'ods' || ext === 'csv' || ext === 'tsv') {
       const buf = await file.arrayBuffer();
       return parseSpreadsheet(buf, name);
+    }
+    if (ext === 'rtf') {
+      const text = await file.text();
+      return parseRtf(text, name);
+    }
+    if (ext === 'html' || ext === 'htm') {
+      const text = await file.text();
+      return parseHtml(text, name);
     }
     if (ext === 'json') {
       const text = await file.text();
@@ -55,7 +71,9 @@
       return parsePlainText(text, name);
     }
 
-    throw new Error(`Định dạng .${ext} chưa được hỗ trợ. Vui lòng dùng .docx, .txt, .md, .xlsx, .csv hoặc .json.`);
+    throw new Error(
+      `Định dạng .${ext} chưa được hỗ trợ. Hỗ trợ: .docx, .doc, .pdf, .txt, .md, .rtf, .odt, .html, .xlsx, .xls, .ods, .csv, .tsv, .json.`
+    );
   };
 
   async function parseDocx(arrayBuffer, fileName) {
@@ -415,6 +433,175 @@
     }
 
     return parseStructuredItems(items, fileName, 'pdf', new Map());
+  }
+
+  async function parseDoc(arrayBuffer, fileName) {
+    const bytes = new Uint8Array(arrayBuffer);
+    // 1. Check if it's actually a .docx (ZIP PK header) renamed to .doc
+    if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+      return parseDocx(arrayBuffer, fileName);
+    }
+
+    // 2. Check if it's RTF or HTML/MHTML disguised as .doc (very common from web exports)
+    const headStr = new TextDecoder('utf-8', { fatal: false }).decode(bytes.slice(0, 512)).trimStart();
+    if (headStr.startsWith('{\\rtf')) {
+      const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+      return parseRtf(text, fileName);
+    }
+    if (/^(?:<!doctype|<html|<meta|mime-version)/i.test(headStr)) {
+      const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+      return parseHtml(text, fileName);
+    }
+
+    // 3. True binary Word 97-2003 (.doc OLE2 Compound File)
+    let streamBytes = bytes;
+    if (typeof window.XLSX !== 'undefined' && window.XLSX.CFB) {
+      try {
+        const cfb = window.XLSX.CFB.read(bytes, { type: 'array' });
+        const wordDoc = window.XLSX.CFB.find(cfb, '/WordDocument');
+        if (wordDoc && wordDoc.content) {
+          streamBytes = new Uint8Array(wordDoc.content);
+        }
+      } catch {
+        // fallback to scanning full buffer
+      }
+    }
+
+    // Extract UTF-16LE runs (standard for Vietnamese Unicode in binary .doc) and ASCII/Latin fallback
+    const extracted = extractBinaryDocText(streamBytes);
+    if (!extracted.trim()) {
+      throw new Error('Không đọc được nội dung văn bản từ file .doc này. Bạn có thể lưu lại sang .docx hoặc .pdf rồi thử lại.');
+    }
+    return parsePlainText(extracted, fileName);
+  }
+
+  function extractBinaryDocText(bytes) {
+    const chunks = [];
+    // Scan for UTF-16LE text runs (even-aligned or odd-aligned, length >= 6 chars)
+    const isReadableChar = (code) =>
+      code === 0x0d ||
+      code === 0x0a ||
+      code === 0x09 ||
+      (code >= 0x20 && code <= 0x7e) ||
+      (code >= 0x00c0 && code <= 0x024f) ||
+      (code >= 0x1e00 && code <= 0x1eff);
+
+    let i = 0;
+    while (i + 1 < bytes.length) {
+      const code = bytes[i] | (bytes[i + 1] << 8);
+      if (isReadableChar(code)) {
+        let run = '';
+        let j = i;
+        while (j + 1 < bytes.length) {
+          const c = bytes[j] | (bytes[j + 1] << 8);
+          if (!isReadableChar(c)) break;
+          run += c === 0x0d ? '\n' : String.fromCharCode(c);
+          j += 2;
+        }
+        if (run.trim().length >= 4 && /[a-zA-Z0-9À-ỹ]/.test(run)) {
+          chunks.push(run);
+        }
+        i = j + 2;
+      } else {
+        i += 2;
+      }
+    }
+
+    // Also scan 1-byte ASCII runs if UTF-16LE yielded very little
+    if (chunks.join('\n').length < 40) {
+      let asciiRun = '';
+      for (let k = 0; k < bytes.length; k++) {
+        const b = bytes[k];
+        if (b === 0x0d || b === 0x0a || b === 0x09 || (b >= 0x20 && b <= 0x7e)) {
+          asciiRun += b === 0x0d ? '\n' : String.fromCharCode(b);
+        } else {
+          if (asciiRun.trim().length >= 8 && /[a-zA-Z0-9]/.test(asciiRun)) {
+            chunks.push(asciiRun);
+          }
+          asciiRun = '';
+        }
+      }
+    }
+
+    return chunks.join('\n');
+  }
+
+  function parseRtf(rtfText, fileName) {
+    // Strip header/metadata groups like {\fonttbl...}, {\colortbl...}, {\stylesheet...}, {\*\...}
+    let cleaned = rtfText
+      .replace(/\{\\\*\\[^}]*\}/g, '')
+      .replace(/\{\\(?:fonttbl|colortbl|stylesheet|info|pict|object)[\s\S]*?\}/g, '');
+
+    // Decode RTF unicode escapes \uN? (signed 16-bit) and hex \'hh
+    cleaned = cleaned.replace(/\\u(-?\d+)\??/g, (_, num) => {
+      let code = Number(num);
+      if (code < 0) code += 65536;
+      return String.fromCharCode(code);
+    });
+    cleaned = cleaned.replace(/\\(?:par|line)\b\s?/g, '\n');
+    cleaned = cleaned.replace(/\\tab\b\s?/g, '\t');
+    cleaned = cleaned.replace(/\\[a-zA-Z]+-?\d*\s?/g, '');
+    cleaned = cleaned.replace(/[{}]/g, '');
+
+    return parsePlainText(cleaned, fileName);
+  }
+
+  async function parseOdt(arrayBuffer, fileName) {
+    if (typeof window.JSZip === 'undefined') {
+      throw new Error('Không tải được thư viện JSZip để đọc file .odt.');
+    }
+    const zip = await window.JSZip.loadAsync(arrayBuffer);
+    const contentFile = zip.file('content.xml');
+    if (!contentFile) {
+      throw new Error('File .odt không hợp lệ (thiếu content.xml).');
+    }
+    const xmlText = await contentFile.async('string');
+    const xml = new DOMParser().parseFromString(xmlText, 'application/xml');
+    const nodes = Array.from(xml.querySelectorAll('p, h'));
+    const lines = nodes.map((n) => (n.textContent || '').trim()).filter(Boolean);
+    return parsePlainText(lines.join('\n'), fileName);
+  }
+
+  function parseHtml(htmlText, fileName) {
+    const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+    const blocks = Array.from(doc.querySelectorAll('p, div, li, h1, h2, h3, h4, tr'));
+    const items = [];
+    const seen = new Set();
+
+    for (const el of blocks) {
+      // Skip wrapper divs that contain nested block elements
+      if (el.tagName === 'DIV' && el.querySelector('p, div, li, tr')) continue;
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text || seen.has(el)) continue;
+      seen.add(el);
+
+      const hasBold = Boolean(el.querySelector('b, strong'));
+      const hasUnderline = Boolean(el.querySelector('u'));
+      const styleStr = (el.getAttribute('style') || '') + ' ' + Array.from(el.querySelectorAll('[style]')).map((s) => s.getAttribute('style')).join(' ');
+      const hasColor = /color\s*:/i.test(styleStr) && !/color\s*:\s*(?:#000|black|rgb\(0,\s*0,\s*0\))/i.test(styleStr);
+
+      items.push({
+        fullText: text,
+        runs: [
+          {
+            text,
+            start: 0,
+            end: text.length,
+            bold: hasBold,
+            underline: hasUnderline,
+            color: hasColor ? 'colored' : null,
+            highlight: null,
+          },
+        ],
+      });
+    }
+
+    if (items.length === 0) {
+      const fallback = (doc.body?.textContent || '').trim();
+      return parsePlainText(fallback, fileName);
+    }
+
+    return parseStructuredItems(items, fileName, 'html', new Map());
   }
 
   function parsePlainText(text, fileName) {
