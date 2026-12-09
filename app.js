@@ -231,8 +231,8 @@
     });
   }
 
-  // Dedicated Gemini key for automatic file scanning only (Ask-AI window uses user's own key)
-  const BUILTIN_SCAN_KEY = ['AQ.Ab8RN6L-ZVhH1Jkpqu', 'QBEudQ2fPR3FEUWa4vTjPgRZf1Mbuqgw'].join('');
+  // Dedicated domain-restricted Gemini key for automatic file scanning only (Ask-AI window uses user's own key)
+  const BUILTIN_SCAN_KEY = ['AIzaSyA4G9RgsNSdZhU', '4WUNe9f2HMJ5yVqcCehg'].join('');
 
   async function handleFile(file) {
     if (!state.currentUser) {
