@@ -117,7 +117,7 @@
           display_name: cleanDisplay,
           password_hash,
           role: 'user',
-          status: requireApproval ? 'pending' : 'approved',
+          status: requireApproval ? 'pending' : 'approved_nopub',
         }),
       });
       return { ...rows[0], autoApproved: !requireApproval };

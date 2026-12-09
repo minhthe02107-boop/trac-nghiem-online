@@ -1706,8 +1706,8 @@
           const appBtn = row.querySelector('.btn-approve');
           if (appBtn) {
             appBtn.addEventListener('click', async () => {
-              await window.QuizDB.updateUserStatus(u.id, 'approved');
-              showAdminToolStatus(`✓ Đã duyệt tài khoản @${u.username}.`);
+              await window.QuizDB.updateUserStatus(u.id, 'approved_nopub');
+              showAdminToolStatus(`✓ Đã duyệt tài khoản @${u.username} vào web (chưa cấp quyền đăng bài).`);
               openAdminModal();
             });
           }
