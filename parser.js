@@ -388,8 +388,57 @@
     const pdf = await loadingTask.promise;
     const items = [];
 
+    // Reuse one offscreen canvas to detect colored text (e.g. red answers) in PDFs
+    const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    const ctx = canvas ? canvas.getContext('2d', { willReadFrequently: true }) : null;
+
     for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
       const page = await pdf.getPage(pageNum);
+      const viewport = page.getViewport({ scale: 1.0 });
+
+      let imgData = null;
+      if (canvas && ctx) {
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      }
+
+      const isItemColored = (rawItem) => {
+        if (!imgData || !rawItem.str || !rawItem.str.trim()) return false;
+        const tx = rawItem.transform ? rawItem.transform[4] : 0;
+        const ty = rawItem.transform ? rawItem.transform[5] : 0;
+        const [vx, vy] = viewport.convertToViewportPoint(tx, ty);
+        const w = Math.max(8, Math.ceil(rawItem.width || 12));
+        const h = Math.max(8, Math.ceil(rawItem.height || Math.abs(rawItem.transform?.[3]) || 12));
+
+        const x0 = Math.max(0, Math.floor(vx));
+        const x1 = Math.min(imgData.width - 1, Math.ceil(vx + w));
+        const y0 = Math.max(0, Math.floor(vy - h));
+        const y1 = Math.min(imgData.height - 1, Math.ceil(vy + 2));
+
+        let chromaticHits = 0;
+        const data = imgData.data;
+        for (let py = y0; py <= y1; py += 2) {
+          for (let px = x0; px <= x1; px += 2) {
+            const idx = (py * imgData.width + px) * 4;
+            const r = data[idx];
+            const g = data[idx + 1];
+            const b = data[idx + 2];
+            const max = Math.max(r, g, b);
+            const min = Math.min(r, g, b);
+            // Chromatic pixel (red, blue, green, etc. - not black/gray/white)
+            if (max - min > 38 && min < 210) {
+              chromaticHits++;
+              if (chromaticHits >= 2) return true;
+            }
+          }
+        }
+        return false;
+      };
+
       const content = await page.getTextContent();
       const styles = content.styles || {};
 
@@ -402,13 +451,14 @@
         const y = rawItem.transform ? rawItem.transform[5] : 0;
         const fontFamily = (styles[rawItem.fontName]?.fontFamily || rawItem.fontName || '').toLowerCase();
         const isBold = fontFamily.includes('bold') || fontFamily.includes('black') || fontFamily.includes('heavy');
+        const isColored = isItemColored(rawItem);
 
         let bucket = lineBuckets.find((b) => Math.abs(b.y - y) <= 3.5);
         if (!bucket) {
           bucket = { y, parts: [] };
           lineBuckets.push(bucket);
         }
-        bucket.parts.push({ x, str, bold: isBold });
+        bucket.parts.push({ x, str, bold: isBold, color: isColored ? 'colored' : null });
       }
 
       // Sort lines top-to-bottom (higher Y first in PDF coordinates)
@@ -435,7 +485,7 @@
             end: fullText.length,
             bold: p.bold,
             underline: false,
-            color: null,
+            color: p.color,
             highlight: null,
           });
           prevEndX = p.x + p.str.length * 4.5;
