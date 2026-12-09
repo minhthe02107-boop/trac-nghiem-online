@@ -8,14 +8,14 @@
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" defer></script>
-  <script src="supabase-client.js" defer></script>
+  <script src="supabase-client.js?v=5" defer></script>
   <script src="avatar-art.js?v=3" defer></script>
   <script src="avatar-art-hair.js?v=3" defer></script>
   <script src="avatar-art-outfit.js?v=3" defer></script>
   <script src="avatar-art-extra.js?v=3" defer></script>
   <script src="avatar.js?v=4" defer></script>
   <script src="parser.js" defer></script>
-  <script src="app.js" defer></script>
+  <script src="app.js?v=8" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -61,6 +61,20 @@
           <button type="button" id="btn-open-library" class="btn btn-lg" style="background:#fff; color:var(--primary); font-weight:700; flex-shrink:0;">
             📚 Mở Kho trắc nghiệm →
           </button>
+        </div>
+
+        <!-- WRONG QUESTIONS REVIEW CARD -->
+        <div id="wrong-review-card" class="config-card hidden" style="border-left:4px solid var(--warning);">
+          <div class="section-head" style="margin-bottom:0;">
+            <div>
+              <h2 style="margin:0 0 4px;">🔁 Ôn tập câu làm sai <span id="wrong-bank-badge" class="badge badge-warning">0 câu</span></h2>
+              <p class="muted small" style="margin:0;">Tổng hợp các câu bạn từng làm sai. Các câu sai luôn được giữ nguyên để bạn xem và làm lại nhiều lần (chỉ xóa khi bạn bấm Xóa danh sách).</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <button type="button" id="btn-start-wrong-review" class="btn btn-warning btn-sm">🔁 Ôn tập ngay</button>
+              <button type="button" id="btn-clear-wrong-bank" class="btn btn-ghost btn-sm">🗑 Xóa danh sách</button>
+            </div>
+          </div>
         </div>
 
         <!-- RESUME / HISTORY CARD (PROMINENT) -->
@@ -128,6 +142,16 @@
 
         <div class="config-grid">
           <div class="config-group">
+            <label class="config-label">
+              Phạm vi câu hỏi: <span class="muted small" id="question-range-info">(Từ câu 1 đến câu 10)</span>
+            </label>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+              <span class="muted small">Từ câu</span>
+              <input type="number" id="question-from-input" min="1" max="10" value="1" class="num-input" style="width:76px;" />
+              <span class="muted small">đến câu</span>
+              <input type="number" id="question-to-input" min="1" max="10" value="10" class="num-input" style="width:76px;" />
+              <button type="button" id="btn-reset-range" class="btn btn-ghost btn-sm">Tất cả</button>
+            </div>
             <label for="question-count-range" class="config-label">
               Số câu muốn làm: <strong id="question-count-label" class="accent-text">10</strong> / <span id="question-total-label">10</span> câu
             </label>
@@ -237,6 +261,9 @@ D. Hải Phòng</pre>
         </div>
 
         <div class="toolbar-buttons">
+          <button type="button" id="btn-open-gemini-quiz" class="btn btn-outline" style="border-color:#6366f1; color:#4f46e5;">
+            ✨ Hỏi Gemini
+          </button>
           <button type="button" id="btn-pause-check" class="btn btn-warning">
             ⏸ Dừng &amp; Kiểm tra câu đã làm
           </button>
@@ -416,12 +443,21 @@ D. Hải Phòng</pre>
     <div class="modal-dialog">
       <div class="modal-header">
         <div>
-          <h3 id="modal-admin-title">🛡 Quản lý duyệt tài khoản</h3>
-          <p class="muted small">Chỉ tài khoản được bạn duyệt mới có quyền đăng bài trắc nghiệm lên kho chung.</p>
+          <h3 id="modal-admin-title">🛡 Quản lý Admin (Duyệt tài khoản &amp; Bài đăng)</h3>
+          <p class="muted small">Tài khoản mới phải được duyệt mới được vào web; từ chối sẽ xóa lập tức. Bài đăng lên kho cũng cần duyệt, từ chối sẽ xóa luôn.</p>
         </div>
         <button type="button" id="btn-close-admin" class="btn btn-ghost">✕</button>
       </div>
-      <div class="modal-body" id="admin-users-list"></div>
+      <div class="modal-body">
+        <div style="margin-bottom:18px;">
+          <h4 style="margin:0 0 8px; font-size:15px;">👤 Danh sách tài khoản người dùng</h4>
+          <div id="admin-users-list"></div>
+        </div>
+        <div style="padding-top:14px; border-top:1px solid var(--border);">
+          <h4 style="margin:0 0 8px; font-size:15px;">📚 Bài trắc nghiệm chờ duyệt lên kho</h4>
+          <div id="admin-pending-quizzes-list"></div>
+        </div>
+      </div>
       <div class="modal-footer">
         <button type="button" id="btn-refresh-admin" class="btn btn-outline">↻ Tải lại</button>
         <button type="button" id="btn-done-admin" class="btn btn-primary" style="margin-left:8px">Đóng</button>
@@ -534,6 +570,56 @@ D. Hải Phòng</pre>
       </div>
       <div class="modal-footer">
         <button type="button" id="btn-save-avatar" class="btn btn-primary">Lưu Avatar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING GEMINI ASSISTANT WINDOW -->
+  <div id="gemini-drawer" class="gemini-drawer hidden" role="dialog" aria-label="Cửa sổ hỏi đáp Gemini">
+    <div class="gemini-drawer-header">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span style="font-size:18px;">✨</span>
+        <div>
+          <strong style="font-size:14px; display:block; line-height:1.2;">Cửa sổ hỏi đáp Gemini</strong>
+          <span style="font-size:11px; opacity:0.85;">Tự soạn câu hỏi từ câu trắc nghiệm hiện tại</span>
+        </div>
+      </div>
+      <button type="button" id="btn-close-gemini" class="btn btn-ghost btn-sm" style="color:#fff;">✕</button>
+    </div>
+    <div class="gemini-drawer-body">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px;">
+        <label class="config-label" for="gemini-prompt-input" style="margin:0; font-size:12px;">Nội dung gửi cho Gemini (có thể chỉnh sửa)</label>
+        <button type="button" id="btn-gemini-reload-q" class="btn btn-ghost btn-sm" style="font-size:11px; padding:3px 8px;">↻ Lấy lại câu đang xem</button>
+      </div>
+      <textarea id="gemini-prompt-input" class="gemini-prompt-box" rows="6" placeholder="Chọn một câu hỏi trắc nghiệm hoặc gõ thắc mắc của bạn..."></textarea>
+
+      <div id="gemini-status-msg" class="alert alert-success hidden" style="margin:8px 0 0; padding:8px 10px; font-size:12px;"></div>
+
+      <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">
+        <button type="button" id="btn-gemini-open-popup" class="btn btn-primary" style="width:100%;">
+          🚀 Mở cửa sổ Gemini (tự đăng nhập) &amp; Sao chép câu hỏi
+        </button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" id="btn-gemini-copy" class="btn btn-outline btn-sm" style="flex:1;">
+            📋 Sao chép câu hỏi
+          </button>
+          <button type="button" id="btn-gemini-toggle-api" class="btn btn-ghost btn-sm" style="flex:1;">
+            ⚡ Hỏi trực tiếp bằng API Key
+          </button>
+        </div>
+      </div>
+
+      <p class="muted small" style="margin:8px 0 0; font-size:11.5px; line-height:1.45;">
+        💡 Khi bấm <strong>Mở cửa sổ Gemini</strong>, câu hỏi đã được tự động copy. Sang cửa sổ Gemini vừa mở (đăng nhập tài khoản Google của bạn), chỉ cần nhấn <strong>Ctrl+V → Enter</strong> là có ngay lời giải thích!
+      </p>
+
+      <div id="gemini-api-section" class="hidden" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+        <label class="config-label" for="gemini-api-key-input" style="font-size:12px;">Gemini API Key cá nhân (lưu trên máy bạn)</label>
+        <div style="display:flex; gap:6px;">
+          <input type="password" id="gemini-api-key-input" class="text-input" placeholder="AIza..." style="font-size:12px; padding:7px 10px;" />
+          <button type="button" id="btn-gemini-ask-direct" class="btn btn-primary btn-sm" style="white-space:nowrap;">✨ Hỏi ngay</button>
+        </div>
+        <div id="gemini-direct-reply" class="gemini-reply-box hidden"></div>
       </div>
     </div>
   </div>

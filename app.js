@@ -293,41 +293,77 @@
       warn.classList.add('hidden');
     }
 
+    const fromInput = $('question-from-input');
+    const toInput = $('question-to-input');
+    if (fromInput && toInput) {
+      fromInput.min = 1;
+      fromInput.max = total;
+      fromInput.value = 1;
+      toInput.min = 1;
+      toInput.max = total;
+      toInput.value = total;
+    }
+
+    syncRangeAndCount(true);
+  }
+
+  function getQuestionRangeBounds() {
+    const total = Math.max(1, state.bank.length);
+    let from = Math.max(1, Math.min(total, Number($('question-from-input')?.value) || 1));
+    let to = Math.max(1, Math.min(total, Number($('question-to-input')?.value) || total));
+    if (from > to) {
+      const tmp = from;
+      from = to;
+      to = tmp;
+    }
+    return { from, to, rangeTotal: to - from + 1, total };
+  }
+
+  function syncRangeAndCount(resetCountToFull = false) {
+    const { from, to, rangeTotal } = getQuestionRangeBounds();
+    if ($('question-range-info')) {
+      $('question-range-info').textContent = `(Từ câu ${from} đến câu ${to} • ${rangeTotal} câu)`;
+    }
+
     const range = $('question-count-range');
     const numInput = $('question-count-input');
     range.min = 1;
-    range.max = total;
-    range.value = total;
+    range.max = rangeTotal;
     numInput.min = 1;
-    numInput.max = total;
-    numInput.value = total;
-    $('question-total-label').textContent = total;
-    $('question-count-label').textContent = total;
+    numInput.max = rangeTotal;
+    $('question-total-label').textContent = rangeTotal;
 
-    const presets = [5, 10, 20, 30, 50].filter((n) => n < total);
-    presets.push(total);
+    const targetCount = resetCountToFull
+      ? rangeTotal
+      : Math.max(1, Math.min(rangeTotal, Number(numInput.value) || rangeTotal));
+    range.value = targetCount;
+    numInput.value = targetCount;
+    $('question-count-label').textContent = targetCount;
+
+    const presets = [5, 10, 20, 30, 50].filter((n) => n < rangeTotal);
+    presets.push(rangeTotal);
     const pillsEl = $('preset-pills');
     pillsEl.innerHTML = '';
     presets.forEach((n) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'pill-btn' + (n === total ? ' active' : '');
-      btn.textContent = n === total ? `Tất cả (${n})` : `${n} câu`;
+      btn.className = 'pill-btn' + (n === targetCount ? ' active' : '');
+      btn.textContent = n === rangeTotal ? `Tất cả (${n})` : `${n} câu`;
       btn.addEventListener('click', () => setQuestionCount(n));
       pillsEl.appendChild(btn);
     });
   }
 
   function setQuestionCount(val) {
-    const total = state.bank.length;
-    const clamped = Math.max(1, Math.min(total, Number(val) || 1));
+    const { rangeTotal } = getQuestionRangeBounds();
+    const clamped = Math.max(1, Math.min(rangeTotal, Number(val) || 1));
     $('question-count-range').value = clamped;
     $('question-count-input').value = clamped;
     $('question-count-label').textContent = clamped;
 
     document.querySelectorAll('#preset-pills .pill-btn').forEach((btn) => {
       const isAll = btn.textContent.startsWith('Tất cả');
-      const num = isAll ? total : parseInt(btn.textContent, 10);
+      const num = isAll ? rangeTotal : parseInt(btn.textContent, 10);
       btn.classList.toggle('active', num === clamped);
     });
   }
@@ -335,16 +371,31 @@
   function initConfigControls() {
     $('question-count-range').addEventListener('input', (e) => setQuestionCount(e.target.value));
     $('question-count-input').addEventListener('input', (e) => setQuestionCount(e.target.value));
+    if ($('question-from-input')) {
+      $('question-from-input').addEventListener('change', () => syncRangeAndCount(true));
+    }
+    if ($('question-to-input')) {
+      $('question-to-input').addEventListener('change', () => syncRangeAndCount(true));
+    }
+    if ($('btn-reset-range')) {
+      $('btn-reset-range').addEventListener('click', () => {
+        const total = state.bank.length;
+        if ($('question-from-input')) $('question-from-input').value = 1;
+        if ($('question-to-input')) $('question-to-input').value = total;
+        syncRangeAndCount(true);
+      });
+    }
     $('btn-start-quiz').addEventListener('click', startNewQuiz);
   }
 
   function startNewQuiz() {
-    const count = Math.max(1, Math.min(state.bank.length, Number($('question-count-input').value) || state.bank.length));
+    const { from, to, rangeTotal, total } = getQuestionRangeBounds();
+    const count = Math.max(1, Math.min(rangeTotal, Number($('question-count-input').value) || rangeTotal));
     const shuffleQ = $('opt-shuffle-questions').checked;
     const shuffleO = $('opt-shuffle-options').checked;
     const instantFeedback = $('opt-instant-feedback')?.checked ?? true;
 
-    let pool = state.bank.map((q) => ({ ...q, options: [...q.options] }));
+    let pool = state.bank.slice(from - 1, to).map((q) => ({ ...q, options: [...q.options] }));
     if (shuffleQ) {
       pool = shuffleArray(pool);
     }
@@ -362,9 +413,12 @@
       });
     }
 
+    const baseTitle = state.meta?.title || state.meta?.fileName || 'Bài trắc nghiệm';
+    const rangeTag = from > 1 || to < total ? ` (Câu ${from}–${to})` : '';
+
     beginSession(pool, {
       quizId: state.meta?.quizId || null,
-      title: state.meta?.title || state.meta?.fileName || 'Bài trắc nghiệm',
+      title: `${baseTitle}${rangeTag}`,
       instantFeedback,
     });
   }
@@ -386,6 +440,7 @@
     state.attemptId = info.attemptId || genUuid();
     state.quizId = info.quizId || null;
     state.sessionTitle = info.title || 'Bài trắc nghiệm';
+    state.isWrongPractice = Boolean(info.isWrongPractice);
     state.sessionQuestions = questions;
     state.answers = info.answers || new Array(questions.length).fill(null);
     state.checked = info.checked || new Array(questions.length).fill(false);
@@ -492,7 +547,8 @@
       card.innerHTML = `
         <div class="question-meta">
           <span class="q-badge">Câu ${idx + 1} / ${total}</span>
-          <div style="display:flex; align-items:center; gap:8px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-ghost btn-sm btn-ask-gemini-q" data-q="${idx}" style="color:#4f46e5;">✨ Hỏi Gemini</button>
             ${!isChecked && userAns !== null ? `<button type="button" class="btn btn-ghost btn-sm btn-clear-one" data-q="${idx}">Bỏ chọn</button>` : ''}
             ${pillHtml}
           </div>
@@ -542,6 +598,11 @@
         });
       }
 
+      const gemBtn = card.querySelector('.btn-ask-gemini-q');
+      if (gemBtn) {
+        gemBtn.addEventListener('click', () => openGeminiDrawer(idx));
+      }
+
       listEl.appendChild(card);
     }
   }
@@ -565,6 +626,7 @@
             window.QuizAvatar.launchAnswerEffect(true, state.avatarConfig?.correctFx);
           }
         } else {
+          if (!state.isWrongPractice) recordWrongQuestion(q);
           triggerAvatarReaction('sad');
           if (fxOn && window.QuizAvatar) {
             window.QuizAvatar.launchAnswerEffect(false, state.avatarConfig?.wrongFx);
@@ -748,7 +810,7 @@
     });
   }
 
-  function openReviewView() {
+  function openReviewView(initialFilter = 'all') {
     showView('view-review');
 
     const total = state.sessionQuestions.length;
@@ -767,9 +829,11 @@
           correct++;
         } else if (q.correctIndex !== null) {
           wrong++;
+          if (!state.isWrongPractice) recordWrongQuestion(q);
         }
       }
     });
+    renderWrongReviewCard();
 
     const accuracy = answered > 0 ? Math.round((correct / answered) * 100) : 0;
 
@@ -812,9 +876,9 @@
       retryBtn.classList.add('hidden');
     }
 
-    state.reviewFilter = 'all';
+    state.reviewFilter = initialFilter || 'all';
     document.querySelectorAll('#review-filters .tab-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.filter === 'all');
+      b.classList.toggle('active', b.dataset.filter === state.reviewFilter);
     });
 
     renderReviewList();
@@ -891,7 +955,10 @@
       card.innerHTML = `
         <div class="review-item-head">
           <strong>Câu ${i + 1}</strong>
-          ${statusBadge}
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button type="button" class="btn btn-ghost btn-sm btn-ask-gemini-rev" data-idx="${i}" style="color:#4f46e5;">✨ Hỏi Gemini</button>
+            ${statusBadge}
+          </div>
         </div>
         <div class="review-q-text">${escapeHtml(q.question)}</div>
         ${bodyHtml}
@@ -910,6 +977,10 @@
         goToQuestion(Number(btn.dataset.idx), true);
         updateQuizToolbar();
       });
+    });
+
+    listEl.querySelectorAll('.btn-ask-gemini-rev').forEach((btn) => {
+      btn.addEventListener('click', () => openGeminiDrawer(Number(btn.dataset.idx)));
     });
   }
 
@@ -936,7 +1007,10 @@
         .filter((q, i) => state.answers[i] !== null && q.correctIndex !== null && state.answers[i] !== q.correctIndex)
         .map((q) => ({ ...q, options: [...q.options] }));
       if (wrongQuestions.length > 0) {
-        beginSession(wrongQuestions);
+        beginSession(wrongQuestions, {
+          title: `Ôn câu sai: ${state.sessionTitle || 'Bài trắc nghiệm'}`,
+          isWrongPractice: true,
+        });
       }
     });
 
@@ -1032,7 +1106,7 @@
   }
 
   function saveProgress() {
-    if (!state.currentUser || !state.attemptId || !state.sessionQuestions.length) return;
+    if (!state.currentUser || !state.attemptId || !state.sessionQuestions.length || state.isWrongPractice) return;
     let answered = 0;
     let correct = 0;
     state.sessionQuestions.forEach((q, i) => {
@@ -1179,12 +1253,17 @@
     card.classList.remove('hidden');
     listEl.innerHTML = '';
 
-    state.historyAttempts.slice(0, 8).forEach((item) => {
+    state.historyAttempts.slice(0, 12).forEach((item) => {
       const row = document.createElement('div');
       row.className = 'shared-item';
       const dateStr = new Date(item.updated_at).toLocaleString('vi-VN');
+      const wrongList = (item.session_questions || [])
+        .filter((q, i) => item.answers && item.answers[i] !== null && q.correctIndex !== null && item.answers[i] !== q.correctIndex)
+        .map((q) => ({ ...q, options: [...(q.options || [])] }));
+
       const statusHtml = item.is_completed
-        ? `<span class="badge badge-success">Hoàn thành: ${item.correct_count}/${item.total_count} đúng</span>`
+        ? `<span class="badge badge-success">Hoàn thành: ${item.correct_count}/${item.total_count} đúng</span>` +
+          (wrongList.length > 0 ? ` <span class="badge badge-danger">❌ ${wrongList.length} câu sai</span>` : '')
         : `<span class="badge badge-warning">Đang làm dở: ${item.answered_count}/${item.total_count} câu</span>`;
 
       row.innerHTML = `
@@ -1196,26 +1275,54 @@
           </div>
         </div>
         <div class="shared-item-actions">
+          ${item.is_completed && wrongList.length > 0 ? '<button type="button" class="btn btn-outline btn-sm btn-view-wrong-item">👁 Xem câu sai</button>' : ''}
+          ${item.is_completed && wrongList.length > 0 ? `<button type="button" class="btn btn-warning btn-sm btn-retry-wrong-item">🔁 Làm lại ${wrongList.length} câu sai</button>` : ''}
           <button type="button" class="btn btn-primary btn-sm btn-resume-item">
-            ${item.is_completed ? '👁 Xem lại' : '▶ Làm tiếp'}
+            ${item.is_completed ? '📋 Xem bài' : '▶ Làm tiếp'}
           </button>
           <button type="button" class="btn btn-ghost btn-sm btn-del-item">✕</button>
         </div>
       `;
 
-      row.querySelector('.btn-resume-item').addEventListener('click', () => {
+      const loadSubmittedIntoState = () => {
         state.attemptId = item.id;
         state.quizId = item.quiz_id || null;
         state.sessionTitle = item.quiz_title;
-        state.sessionQuestions = item.session_questions;
-        state.answers = item.answers;
-        state.checked = item.checked;
+        state.isWrongPractice = false;
+        state.sessionQuestions = (item.session_questions || []).map((q) => ({ ...q, options: [...(q.options || [])] }));
+        state.answers = [...(item.answers || [])];
+        state.checked = [...(item.checked || [])];
         state.currentIndex = item.current_index || 0;
         state.currentPage = item.current_page || 0;
         state.isFinalSubmitted = Boolean(item.is_completed);
+      };
 
+      const viewWrongBtn = row.querySelector('.btn-view-wrong-item');
+      if (viewWrongBtn) {
+        viewWrongBtn.addEventListener('click', () => {
+          loadSubmittedIntoState();
+          openReviewView('wrong');
+        });
+      }
+
+      const retryWrongBtn = row.querySelector('.btn-retry-wrong-item');
+      if (retryWrongBtn) {
+        retryWrongBtn.addEventListener('click', () => {
+          beginSession(
+            wrongList.map((q) => ({ ...q, options: [...q.options] })),
+            {
+              title: `Ôn câu sai: ${item.quiz_title}`,
+              isWrongPractice: true,
+              instantFeedback: true,
+            }
+          );
+        });
+      }
+
+      row.querySelector('.btn-resume-item').addEventListener('click', () => {
+        loadSubmittedIntoState();
         if (state.isFinalSubmitted) {
-          openReviewView();
+          openReviewView('all');
         } else {
           const firstUnanswered = state.answers.findIndex((a) => a === null);
           const target = firstUnanswered !== -1 ? firstUnanswered : state.currentIndex;
@@ -1244,7 +1351,7 @@
     listEl.innerHTML = '<div class="muted small">Đang tải danh sách bài trắc nghiệm...</div>';
     try {
       const quizzes = await window.QuizDB.listQuizzes();
-      state.sharedQuizzes = quizzes || [];
+      state.sharedQuizzes = (quizzes || []).filter((qz) => !window.QuizDB.isQuizPending(qz));
       renderSharedQuizzes();
     } catch (err) {
       listEl.innerHTML = `<div class="muted small">Không tải được kho đề chung (${escapeHtml(err.message)}).</div>`;
@@ -1404,6 +1511,7 @@
       loadSharedQuizzes();
       loadUserUploads();
       loadHistory();
+      renderWrongReviewCard();
     } else {
       state.userUploads = [];
       state.historyAttempts = [];
@@ -1429,58 +1537,169 @@
     $('auth-username').focus();
   }
 
+  function getWrongBankKey() {
+    const uname = state.currentUser?.username || 'default';
+    return `quiz_wrong_bank_v1_${uname}`;
+  }
+
+  function loadWrongBank() {
+    try {
+      const raw = localStorage.getItem(getWrongBankKey());
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveWrongBank(list) {
+    try {
+      localStorage.setItem(getWrongBankKey(), JSON.stringify(list));
+    } catch {
+      // ignore storage quota
+    }
+  }
+
+  function wrongQuestionSig(q) {
+    return (q?.question || q?.text || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  function recordWrongQuestion(q) {
+    const qText = q?.question || q?.text;
+    if (!q || !qText || q.correctIndex === null || !Array.isArray(q.options)) return;
+    const list = loadWrongBank();
+    const sig = wrongQuestionSig(q);
+    if (!list.some((item) => wrongQuestionSig(item) === sig)) {
+      list.unshift({
+        question: qText,
+        options: [...q.options],
+        correctIndex: q.correctIndex,
+        explanation: q.explanation || '',
+      });
+      saveWrongBank(list.slice(0, 300));
+    }
+  }
+
+  function removeWrongQuestion(q) {
+    const qText = q?.question || q?.text;
+    if (!q || !qText) return;
+    const list = loadWrongBank();
+    const sig = wrongQuestionSig(q);
+    const next = list.filter((item) => wrongQuestionSig(item) !== sig);
+    if (next.length !== list.length) {
+      saveWrongBank(next);
+    }
+  }
+
+  function renderWrongReviewCard() {
+    const card = $('wrong-review-card');
+    if (!card) return;
+    const list = loadWrongBank();
+    if (!state.currentUser || list.length === 0) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+    if ($('wrong-bank-badge')) {
+      $('wrong-bank-badge').textContent = `${list.length} câu`;
+    }
+  }
+
   async function openAdminModal() {
     $('modal-admin').classList.remove('hidden');
     const listEl = $('admin-users-list');
+    const quizListEl = $('admin-pending-quizzes-list');
     listEl.innerHTML = '<div class="muted small">Đang tải danh sách tài khoản...</div>';
+    if (quizListEl) quizListEl.innerHTML = '<div class="muted small">Đang tải bài trắc nghiệm chờ duyệt...</div>';
     try {
-      const users = await window.QuizDB.listUsers();
+      const [users, allQuizzes] = await Promise.all([
+        window.QuizDB.listUsers(),
+        window.QuizDB.listQuizzes(),
+      ]);
+
+      // 1. Render users
       listEl.innerHTML = '';
-      const nonAdmins = users.filter((u) => u.role !== 'admin');
+      const nonAdmins = (users || []).filter((u) => u.role !== 'admin');
       if (!nonAdmins.length) {
-        listEl.innerHTML = '<div class="muted small">Chưa có người dùng nào đăng ký.</div>';
-        return;
-      }
-      nonAdmins.forEach((u) => {
-        const row = document.createElement('div');
-        row.className = 'admin-user-row';
-        const stBadge =
-          u.status === 'approved'
-            ? '<span class="badge badge-success">Đã duyệt</span>'
-            : u.status === 'rejected'
-              ? '<span class="badge badge-danger">Đã từ chối</span>'
+        listEl.innerHTML = '<div class="muted small">Chưa có tài khoản người dùng nào.</div>';
+      } else {
+        nonAdmins.forEach((u) => {
+          const row = document.createElement('div');
+          row.className = 'admin-user-row';
+          const stBadge =
+            u.status === 'approved'
+              ? '<span class="badge badge-success">Đã duyệt</span>'
               : '<span class="badge badge-warning">Chờ duyệt</span>';
 
-        const displayTitle = u.display_name && u.display_name !== u.username
-          ? `<strong>${escapeHtml(u.display_name)}</strong> <span class="muted small">(@${escapeHtml(u.username)})</span>`
-          : `<strong>${escapeHtml(u.username)}</strong>`;
-        row.innerHTML = `
-          <div>
-            ${displayTitle} ${stBadge}
-            <div class="muted small">Đăng ký: ${new Date(u.created_at).toLocaleString('vi-VN')}</div>
-          </div>
-          <div class="shared-item-actions">
-            ${u.status !== 'approved' ? '<button type="button" class="btn btn-primary btn-sm btn-approve">✓ Duyệt</button>' : ''}
-            ${u.status !== 'rejected' ? '<button type="button" class="btn btn-outline btn-sm btn-reject">✕ Từ chối</button>' : ''}
-          </div>
-        `;
+          const displayTitle = u.display_name && u.display_name !== u.username
+            ? `<strong>${escapeHtml(u.display_name)}</strong> <span class="muted small">(@${escapeHtml(u.username)})</span>`
+            : `<strong>${escapeHtml(u.username)}</strong>`;
+          row.innerHTML = `
+            <div>
+              ${displayTitle} ${stBadge}
+              <div class="muted small">Đăng ký: ${new Date(u.created_at).toLocaleString('vi-VN')}</div>
+            </div>
+            <div class="shared-item-actions">
+              ${u.status !== 'approved' ? '<button type="button" class="btn btn-primary btn-sm btn-approve">✓ Duyệt</button>' : ''}
+              <button type="button" class="btn btn-outline btn-sm btn-reject">${u.status !== 'approved' ? '✕ Từ chối (Xóa)' : '🗑 Xóa'}</button>
+            </div>
+          `;
 
-        const appBtn = row.querySelector('.btn-approve');
-        if (appBtn) {
-          appBtn.addEventListener('click', async () => {
-            await window.QuizDB.updateUserStatus(u.id, 'approved');
-            openAdminModal();
+          const appBtn = row.querySelector('.btn-approve');
+          if (appBtn) {
+            appBtn.addEventListener('click', async () => {
+              await window.QuizDB.updateUserStatus(u.id, 'approved');
+              openAdminModal();
+            });
+          }
+          const rejBtn = row.querySelector('.btn-reject');
+          if (rejBtn) {
+            rejBtn.addEventListener('click', async () => {
+              if (!confirm(`Từ chối và xóa vĩnh viễn tài khoản "@${u.username}"?`)) return;
+              await window.QuizDB.deleteUser(u.id);
+              openAdminModal();
+            });
+          }
+          listEl.appendChild(row);
+        });
+      }
+
+      // 2. Render pending quizzes
+      if (quizListEl) {
+        quizListEl.innerHTML = '';
+        const pendingQuizzes = (allQuizzes || []).filter((qz) => window.QuizDB.isQuizPending(qz));
+        if (!pendingQuizzes.length) {
+          quizListEl.innerHTML = '<div class="muted small">Không có bài trắc nghiệm nào đang chờ duyệt.</div>';
+        } else {
+          pendingQuizzes.forEach((qz) => {
+            const row = document.createElement('div');
+            row.className = 'admin-user-row';
+            row.innerHTML = `
+              <div>
+                <strong>${escapeHtml(qz.title)}</strong> <span class="badge badge-warning">Chờ duyệt</span>
+                <div class="muted small">📝 ${qz.question_count} câu · 👤 ${escapeHtml(qz.author_username)} · 📅 ${new Date(qz.created_at).toLocaleString('vi-VN')}</div>
+              </div>
+              <div class="shared-item-actions">
+                <button type="button" class="btn btn-primary btn-sm btn-approve-quiz">✓ Duyệt</button>
+                <button type="button" class="btn btn-outline btn-sm btn-reject-quiz">✕ Từ chối (Xóa)</button>
+              </div>
+            `;
+            row.querySelector('.btn-approve-quiz').addEventListener('click', async () => {
+              const cleanDesc = window.QuizDB.cleanQuizDescription(qz.description);
+              await window.QuizDB.approveQuiz(qz.id, cleanDesc);
+              loadSharedQuizzes();
+              openAdminModal();
+            });
+            row.querySelector('.btn-reject-quiz').addEventListener('click', async () => {
+              if (!confirm(`Từ chối và xóa luôn bài "${qz.title}"?`)) return;
+              await window.QuizDB.deleteQuiz(qz.id);
+              loadSharedQuizzes();
+              openAdminModal();
+            });
+            quizListEl.appendChild(row);
           });
         }
-        const rejBtn = row.querySelector('.btn-reject');
-        if (rejBtn) {
-          rejBtn.addEventListener('click', async () => {
-            await window.QuizDB.updateUserStatus(u.id, 'rejected');
-            openAdminModal();
-          });
-        }
-        listEl.appendChild(row);
-      });
+      }
     } catch (err) {
       listEl.innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
     }
@@ -1491,9 +1710,12 @@
       const saved = JSON.parse(localStorage.getItem(LS_USER_KEY) || 'null');
       if (saved && saved.username && window.QuizDB) {
         const fresh = await window.QuizDB.getUserByUsername(saved.username);
-        if (fresh) {
+        if (fresh && (fresh.role === 'admin' || fresh.status === 'approved')) {
           state.currentUser = fresh;
           localStorage.setItem(LS_USER_KEY, JSON.stringify(fresh));
+        } else {
+          state.currentUser = null;
+          localStorage.removeItem(LS_USER_KEY);
         }
       }
     } catch {
@@ -1514,6 +1736,36 @@
     $('btn-refresh-shared').addEventListener('click', loadSharedQuizzes);
     $('btn-refresh-history').addEventListener('click', loadHistory);
     $('btn-refresh-uploads').addEventListener('click', loadUserUploads);
+
+    if ($('btn-start-wrong-review')) {
+      $('btn-start-wrong-review').addEventListener('click', () => {
+        const wrongList = loadWrongBank();
+        if (!wrongList.length) return;
+        state.meta = {
+          ...(state.meta || {}),
+          title: `Ôn tập câu làm sai (${wrongList.length} câu)`,
+          fileName: 'Ôn tập câu làm sai',
+          sourceType: 'wrong_review',
+        };
+        state.instantFeedback = true;
+        if ($('opt-instant-feedback')) $('opt-instant-feedback').checked = true;
+        beginSession(
+          wrongList.map((q) => ({ ...q, options: [...q.options] })),
+          {
+            title: `Ôn tập câu làm sai (${wrongList.length} câu)`,
+            isWrongPractice: true,
+            instantFeedback: true,
+          }
+        );
+      });
+    }
+    if ($('btn-clear-wrong-bank')) {
+      $('btn-clear-wrong-bank').addEventListener('click', () => {
+        if (!confirm('Xóa toàn bộ danh sách câu làm sai đã lưu?')) return;
+        saveWrongBank([]);
+        renderWrongReviewCard();
+      });
+    }
 
     // Auth modal handlers
     $('tab-login').addEventListener('click', () => openAuthModal('login'));
@@ -1540,7 +1792,7 @@
         } else {
           const displayName = $('auth-display-name').value;
           await window.QuizDB.registerUser(username, password, displayName);
-          msg.textContent = 'Đăng ký thành công! Tài khoản đang chờ Admin (hizruka) duyệt để được đăng bài. Bạn có thể chuyển sang tab Đăng nhập ngay để làm bài và lưu lịch sử.';
+          msg.textContent = 'Đăng ký thành công! Tài khoản đang chờ Admin (hizruka) duyệt mới có thể đăng nhập và sử dụng web.';
           msg.className = 'alert alert-success';
           msg.classList.remove('hidden');
         }
@@ -1586,13 +1838,17 @@
       }
 
       try {
+        const isAdmin = state.currentUser.role === 'admin';
         await window.QuizDB.publishQuiz({
           title,
           author_username: state.currentUser.username,
           questions: state.bank,
+          pending: !isAdmin,
         });
-        pubStatus.textContent = `Đã đăng bài "${title}" lên kho chung! Mọi người đều có thể vào làm ngay.`;
-        pubStatus.className = 'alert alert-success';
+        pubStatus.textContent = isAdmin
+          ? `Đã đăng bài "${title}" lên kho chung! Mọi người đều có thể vào làm ngay.`
+          : `Đã gửi bài "${title}" lên kho! Bài đang chờ Admin (hizruka) duyệt trước khi hiển thị công khai.`;
+        pubStatus.className = isAdmin ? 'alert alert-success' : 'alert alert-warning';
         pubStatus.classList.remove('hidden');
         loadSharedQuizzes();
       } catch (err) {
@@ -2095,11 +2351,142 @@
     });
   }
 
+  // ==================== GEMINI ASSISTANT WINDOW ====================
+  let geminiPopupWin = null;
+  const LS_GEMINI_KEY = 'quiz_gemini_api_key_v1';
+
+  function buildGeminiQuestionPrompt(idx) {
+    const qIdx = typeof idx === 'number' && state.sessionQuestions[idx] ? idx : state.currentIndex || 0;
+    const q = state.sessionQuestions[qIdx];
+    if (!q) return '';
+    const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+    const optsText = (q.options || []).map((opt, i) => `${letters[i] || i + 1}. ${opt}`).join('\n');
+    const isChecked = state.checked[qIdx] || state.isFinalSubmitted;
+    const ansLine =
+      isChecked && q.correctIndex !== null && q.options[q.correctIndex]
+        ? `\nĐáp án đúng theo đề: ${letters[q.correctIndex]}. ${q.options[q.correctIndex]}`
+        : '';
+    return `Hãy giải thích chi tiết và dễ hiểu câu trắc nghiệm sau bằng tiếng Việt (giải thích vì sao đáp án đúng là đúng và vì sao các phương án còn lại sai):\n\nCâu hỏi: ${q.question}\n${optsText}${ansLine}`;
+  }
+
+  function showGeminiStatus(text, isError = false) {
+    const el = $('gemini-status-msg');
+    if (!el) return;
+    el.textContent = text;
+    el.className = isError ? 'alert alert-error' : 'alert alert-success';
+    el.classList.remove('hidden');
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => el.classList.add('hidden'), 4000);
+  }
+
+  function openGeminiDrawer(idx) {
+    const drawer = $('gemini-drawer');
+    if (!drawer) return;
+    const promptInput = $('gemini-prompt-input');
+    const built = buildGeminiQuestionPrompt(idx);
+    if (built) promptInput.value = built;
+    const replyEl = $('gemini-direct-reply');
+    if (replyEl) replyEl.classList.add('hidden');
+    drawer.classList.remove('hidden');
+  }
+
+  async function copyGeminiPrompt() {
+    const text = ($('gemini-prompt-input')?.value || '').trim();
+    if (!text) return false;
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const ta = $('gemini-prompt-input');
+      ta.select();
+      document.execCommand('copy');
+      return true;
+    }
+  }
+
+  function initGeminiDrawer() {
+    const drawer = $('gemini-drawer');
+    if (!drawer) return;
+
+    const savedKey = localStorage.getItem(LS_GEMINI_KEY) || '';
+    if ($('gemini-api-key-input')) $('gemini-api-key-input').value = savedKey;
+
+    if ($('btn-open-gemini-quiz')) {
+      $('btn-open-gemini-quiz').addEventListener('click', () => openGeminiDrawer(state.currentIndex));
+    }
+    $('btn-close-gemini').addEventListener('click', () => drawer.classList.add('hidden'));
+    $('btn-gemini-reload-q').addEventListener('click', () => {
+      const built = buildGeminiQuestionPrompt(state.currentIndex);
+      if (built) {
+        $('gemini-prompt-input').value = built;
+        showGeminiStatus('Đã cập nhật nội dung câu hỏi đang xem!');
+      }
+    });
+
+    $('btn-gemini-copy').addEventListener('click', async () => {
+      const ok = await copyGeminiPrompt();
+      if (ok) showGeminiStatus('✓ Đã sao chép câu hỏi! Bạn có thể dán (Ctrl+V) vào Gemini.');
+    });
+
+    $('btn-gemini-open-popup').addEventListener('click', async () => {
+      await copyGeminiPrompt();
+      const w = 480;
+      const h = Math.min(760, window.screen.availHeight - 60);
+      const left = Math.max(0, window.screen.availWidth - w - 20);
+      const top = 40;
+      geminiPopupWin = window.open(
+        'https://gemini.google.com/app',
+        'gemini_helper_win',
+        `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`
+      );
+      if (geminiPopupWin) geminiPopupWin.focus();
+      showGeminiStatus('✓ Đã sao chép câu hỏi & mở cửa sổ Gemini! Hãy nhấn Ctrl+V → Enter trong cửa sổ Gemini.');
+    });
+
+    $('btn-gemini-toggle-api').addEventListener('click', () => {
+      $('gemini-api-section').classList.toggle('hidden');
+    });
+
+    $('btn-gemini-ask-direct').addEventListener('click', async () => {
+      const key = ($('gemini-api-key-input').value || '').trim();
+      const prompt = ($('gemini-prompt-input').value || '').trim();
+      const replyEl = $('gemini-direct-reply');
+      if (!key) {
+        showGeminiStatus('Vui lòng dán Gemini API Key (tạo miễn phí tại aistudio.google.com).', true);
+        return;
+      }
+      if (!prompt) {
+        showGeminiStatus('Vui lòng nhập câu hỏi cần giải thích.', true);
+        return;
+      }
+      localStorage.setItem(LS_GEMINI_KEY, key);
+      replyEl.textContent = '⏳ Gemini đang suy nghĩ giải thích...';
+      replyEl.classList.remove('hidden');
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+          }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error?.message || `Lỗi API (${res.status})`);
+        const answer = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || 'Không nhận được câu trả lời.';
+        replyEl.textContent = answer;
+      } catch (err) {
+        replyEl.textContent = `❌ Lỗi: ${err.message}`;
+      }
+    });
+  }
+
   initUploadHandlers();
   initConfigControls();
   initQuizControls();
   initReviewControls();
   initInspectModal();
   initAvatarCustomizer();
+  initGeminiDrawer();
   initAuthAndCommunity();
 })();

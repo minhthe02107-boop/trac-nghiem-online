@@ -89,6 +89,9 @@
       if (user.password_hash !== password_hash) {
         throw new Error('Mật khẩu không chính xác.');
       }
+      if (user.role !== 'admin' && user.status !== 'approved') {
+        throw new Error('Tài khoản của bạn đang chờ Admin (hizruka) duyệt mới được vào sử dụng web.');
+      }
       delete user.password_hash;
       return user;
     },
@@ -112,23 +115,50 @@
       });
     },
 
+    async deleteUser(userId) {
+      return request(`app_users?id=eq.${encodeURIComponent(userId)}`, {
+        method: 'DELETE',
+      });
+    },
+
+    PENDING_QUIZ_PREFIX: '[PENDING_APPROVAL]',
+
+    isQuizPending(quiz) {
+      return typeof quiz?.description === 'string' && quiz.description.startsWith('[PENDING_APPROVAL]');
+    },
+
+    cleanQuizDescription(desc) {
+      if (typeof desc !== 'string') return '';
+      return desc.replace(/^\[PENDING_APPROVAL\]\s*/i, '').trim();
+    },
+
     async listQuizzes() {
       return request('quizzes?select=id,title,description,author_username,question_count,questions,created_at&order=created_at.desc');
     },
 
-    async publishQuiz({ title, description, author_username, questions }) {
+    async publishQuiz({ title, description, author_username, questions, pending = false }) {
+      const cleanDesc = (description || '').trim();
+      const finalDesc = pending ? `[PENDING_APPROVAL] ${cleanDesc}`.trim() : cleanDesc;
       const rows = await request('quizzes', {
         method: 'POST',
         headers: { Prefer: 'return=representation' },
         body: JSON.stringify({
           title: title.trim(),
-          description: (description || '').trim(),
+          description: finalDesc,
           author_username,
           question_count: questions.length,
           questions,
         }),
       });
       return rows[0];
+    },
+
+    async approveQuiz(quizId, cleanDescription = '') {
+      return request(`quizzes?id=eq.${encodeURIComponent(quizId)}`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ description: cleanDescription }),
+      });
     },
 
     async deleteQuiz(quizId) {
