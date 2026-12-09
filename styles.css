@@ -1072,3 +1072,285 @@ h1, h2, h3, h4 {
   gap: 12px;
   flex-wrap: wrap;
 }
+
+/* 2D Animated Avatar & Companion */
+.quiz-sidebar {
+  position: sticky;
+  top: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.quiz-sidebar .navigator-card {
+  position: static;
+  margin-bottom: 0;
+}
+
+.avatar-companion-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.avatar-bubble {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid #c7d2fe;
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 10px;
+  position: relative;
+  width: 100%;
+  transition: all 0.2s ease;
+}
+.avatar-bubble.is-happy {
+  background: var(--success-soft);
+  color: var(--success-text);
+  border-color: #a7f3d0;
+}
+.avatar-bubble.is-sad {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  border-color: #fecaca;
+}
+
+.avatar-stage {
+  width: 150px;
+  height: 145px;
+  display: grid;
+  place-items: center;
+}
+.avatar-stage-lg {
+  width: 210px;
+  height: 200px;
+}
+
+.avatar-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.av-rig-head {
+  transform-origin: 100px 124px;
+  transform: rotate(var(--head-tilt, 0deg));
+  transition: transform 0.14s ease-out;
+}
+
+.av-rig-pupils {
+  transform: translate(var(--gaze-x, 0px), var(--gaze-y, 0px));
+  transition: transform 0.08s ease-out;
+}
+
+.av-rig-wings {
+  transform-origin: 100px 140px;
+  animation: avWingFlap 2.4s ease-in-out infinite;
+}
+
+.av-pet-group {
+  transform-origin: 164px 164px;
+}
+.avatar-svg.mood-idle .av-pet-group {
+  animation: avPetHop 2.1s ease-in-out infinite;
+}
+.avatar-svg.mood-happy .av-pet-group {
+  animation: avPetHappy 0.48s ease-in-out infinite;
+}
+.avatar-svg.mood-sad .av-pet-group {
+  animation: avPetSad 1.8s ease-in-out infinite;
+}
+
+@keyframes avWingFlap {
+  0%, 100% { transform: scaleX(1); }
+  50% { transform: scaleX(0.94); }
+}
+
+@keyframes avPetHop {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-5px) rotate(-2deg); }
+}
+
+@keyframes avPetHappy {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-10px) scale(1.06); }
+}
+
+@keyframes avPetSad {
+  0%, 100% { transform: translateY(3px) rotate(0deg); }
+  50% { transform: translateY(5px) rotate(3deg); }
+}
+
+.avatar-svg.mood-idle .av-body-group {
+  animation: avFloat 2.8s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+.avatar-svg.mood-idle .av-eyes {
+  animation: avBlink 4s infinite;
+  transform-origin: center 85px;
+}
+.avatar-svg.mood-happy .av-body-group {
+  animation: avJumpHappy 0.55s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+.avatar-svg.mood-sad .av-body-group {
+  animation: avDroopSad 1.6s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+@keyframes avFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes avBlink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.1); }
+}
+
+@keyframes avJumpHappy {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-10px) scale(1.03); }
+}
+
+@keyframes avDroopSad {
+  0%, 100% { transform: translateY(2px) rotate(0deg); }
+  25% { transform: translateY(4px) rotate(-1.5deg); }
+  75% { transform: translateY(4px) rotate(1.5deg); }
+}
+
+/* Avatar Customizer Modal */
+.avatar-customizer-grid {
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.avatar-preview-pane {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.avatar-mood-test {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.avatar-controls-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.swatch-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.swatch-btn.active {
+  box-shadow: 0 0 0 2px var(--primary);
+  transform: scale(1.12);
+}
+
+@media (max-width: 720px) {
+  .avatar-customizer-grid {
+    grid-template-columns: 1fr;
+  }
+  .quiz-sidebar {
+    position: static;
+  }
+}
+
+/* Happy & Sad Choice Effects */
+.question-card.fx-correct {
+  animation: cardCorrectPop 0.55s ease;
+  border-color: var(--success);
+  box-shadow: 0 0 0 4px var(--success-soft), var(--shadow);
+}
+
+.question-card.fx-wrong {
+  animation: cardWrongShake 0.45s ease;
+  border-color: var(--danger);
+  box-shadow: 0 0 0 4px var(--danger-soft), var(--shadow);
+}
+
+@keyframes cardCorrectPop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.015); }
+  100% { transform: scale(1); }
+}
+
+@keyframes cardWrongShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+
+.fx-floating-toast {
+  position: fixed;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  z-index: 9998;
+  padding: 10px 20px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 16px;
+  pointer-events: none;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+}
+
+.fx-floating-toast.is-happy {
+  background: var(--success);
+  color: #fff;
+  animation: fxToastUp 0.95s ease forwards;
+}
+
+.fx-floating-toast.is-sad {
+  background: #475569;
+  color: #fff;
+  animation: fxToastDown 0.95s ease forwards;
+}
+
+@keyframes fxToastUp {
+  0% { opacity: 0; transform: translate(-50%, 14px) scale(0.88); }
+  20% { opacity: 1; transform: translate(-50%, 0px) scale(1.04); }
+  80% { opacity: 1; transform: translate(-50%, -18px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -30px) scale(0.95); }
+}
+
+@keyframes fxToastDown {
+  0% { opacity: 0; transform: translate(-50%, -10px) scale(0.9); }
+  20% { opacity: 1; transform: translate(-50%, 0px) scale(1); }
+  80% { opacity: 1; transform: translate(-50%, 12px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, 24px) scale(0.95); }
+}

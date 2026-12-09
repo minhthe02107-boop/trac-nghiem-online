@@ -9,6 +9,7 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" defer></script>
   <script src="supabase-client.js" defer></script>
+  <script src="avatar.js" defer></script>
   <script src="parser.js" defer></script>
   <script src="app.js" defer></script>
 </head>
@@ -132,6 +133,10 @@
           <div class="config-group">
             <div class="config-label">Tùy chọn làm bài</div>
             <label class="checkbox-row">
+              <input type="checkbox" id="opt-instant-feedback" checked />
+              <span>Làm tới đâu biết đúng / sai tới đó</span>
+            </label>
+            <label class="checkbox-row">
               <input type="checkbox" id="opt-shuffle-questions" checked />
               <span>Xáo trộn thứ tự câu hỏi</span>
             </label>
@@ -236,33 +241,53 @@ D. Hải Phòng</pre>
       <div class="quiz-layout">
         <div class="quiz-main-col">
           <div class="page-bar">
-            <span class="q-badge" id="quiz-page-badge">Trang 1 / 3 (Câu 1 - 5)</span>
-            <label class="checkbox-row small" style="margin:0">
-              <input type="checkbox" id="opt-auto-advance" checked />
-              <span>Tự chuyển câu &amp; sang trang khi chọn</span>
-            </label>
+            <span class="q-badge" id="quiz-page-badge">Câu 1 / 10</span>
+            <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+              <label class="checkbox-row small" style="margin:0">
+                <input type="checkbox" id="opt-instant-feedback-live" checked />
+                <span>Hiện đúng / sai ngay</span>
+              </label>
+              <label class="checkbox-row small" style="margin:0">
+                <input type="checkbox" id="opt-fireworks-live" checked />
+                <span>🎆 Pháo hoa</span>
+              </label>
+              <label class="checkbox-row small" style="margin:0">
+                <input type="checkbox" id="opt-auto-advance" checked />
+                <span>Tự chuyển câu kế tiếp khi chọn</span>
+              </label>
+            </div>
           </div>
 
           <div id="quiz-page-questions" class="page-questions-list"></div>
 
           <div class="page-nav-footer">
-            <button type="button" id="btn-prev-page" class="btn btn-outline">← Trang trước</button>
+            <button type="button" id="btn-prev-page" class="btn btn-outline">← Câu trước</button>
             <span class="muted small" id="quiz-page-summary"></span>
-            <button type="button" id="btn-next-page" class="btn btn-primary">Trang tiếp →</button>
+            <button type="button" id="btn-next-page" class="btn btn-primary">Câu tiếp →</button>
           </div>
         </div>
 
-        <aside class="navigator-card">
-          <div class="nav-header">
-            <h3>Bảng câu hỏi</h3>
-            <span class="muted small">Bấm số để chuyển câu</span>
+        <aside class="quiz-sidebar">
+          <div class="avatar-companion-card">
+            <div class="avatar-bubble" id="quiz-avatar-bubble">Cố lên bạn ơi! 💪</div>
+            <div class="avatar-stage" id="quiz-avatar-stage"></div>
+            <button type="button" id="btn-open-avatar-from-quiz" class="btn btn-ghost btn-sm" style="margin-top:6px;">
+              🎨 Đổi trang phục
+            </button>
           </div>
-          <div class="nav-grid" id="q-nav-grid"></div>
-          <div class="nav-legend">
-            <div><span class="dot dot-empty"></span> Chưa làm</div>
-            <div><span class="dot dot-selected"></span> Đã chọn</div>
-            <div><span class="dot dot-correct"></span> Đã kiểm tra: Đúng</div>
-            <div><span class="dot dot-wrong"></span> Đã kiểm tra: Sai</div>
+
+          <div class="navigator-card">
+            <div class="nav-header">
+              <h3>Bảng câu hỏi</h3>
+              <span class="muted small">Bấm số để chuyển câu</span>
+            </div>
+            <div class="nav-grid" id="q-nav-grid"></div>
+            <div class="nav-legend">
+              <div><span class="dot dot-empty"></span> Chưa làm</div>
+              <div><span class="dot dot-selected"></span> Đã chọn</div>
+              <div><span class="dot dot-correct"></span> Đã kiểm tra: Đúng</div>
+              <div><span class="dot dot-wrong"></span> Đã kiểm tra: Sai</div>
+            </div>
           </div>
         </aside>
       </div>
@@ -392,6 +417,74 @@ D. Hải Phòng</pre>
       <div class="modal-footer">
         <button type="button" id="btn-refresh-admin" class="btn btn-outline">↻ Tải lại</button>
         <button type="button" id="btn-done-admin" class="btn btn-primary" style="margin-left:8px">Đóng</button>
+      </div>
+    </div>
+  </div>
+  <!-- MODAL: AVATAR CUSTOMIZER -->
+  <div id="modal-avatar" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-avatar-title">
+    <div class="modal-backdrop" id="modal-avatar-backdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-avatar-title">🎨 Tùy chỉnh Avatar 2D đồng hành</h3>
+          <p class="muted small">Chọn trang phục, kiểu tóc, phụ kiện và hiệu ứng pháo hoa khi trả lời đúng.</p>
+        </div>
+        <button type="button" id="btn-close-avatar" class="btn btn-ghost">✕</button>
+      </div>
+      <div class="modal-body avatar-customizer-grid">
+        <div class="avatar-preview-pane">
+          <div id="avatar-preview-stage" class="avatar-stage avatar-stage-lg"></div>
+          <div class="avatar-mood-test">
+            <button type="button" class="btn btn-outline btn-sm" data-test-mood="idle">😊 Cổ vũ</button>
+            <button type="button" class="btn btn-outline btn-sm" data-test-mood="happy">🎉 Vui mừng</button>
+            <button type="button" class="btn btn-outline btn-sm" data-test-mood="sad">😢 Buồn bã</button>
+          </div>
+        </div>
+        <div class="avatar-controls-pane">
+          <div>
+            <label class="config-label">Khuôn mặt</label>
+            <div class="preset-pills" id="av-face-pills"></div>
+          </div>
+          <div>
+            <label class="config-label">Trang phục</label>
+            <div class="preset-pills" id="av-outfit-pills"></div>
+          </div>
+          <div>
+            <label class="config-label">Màu trang phục</label>
+            <div class="color-swatches" id="av-outfit-colors"></div>
+          </div>
+          <div>
+            <label class="config-label">Kiểu tóc</label>
+            <div class="preset-pills" id="av-hair-pills"></div>
+          </div>
+          <div>
+            <label class="config-label">Màu tóc</label>
+            <div class="color-swatches" id="av-hair-colors"></div>
+          </div>
+          <div>
+            <label class="config-label">Phụ kiện đầu &amp; mặt</label>
+            <div class="preset-pills" id="av-acc-pills"></div>
+          </div>
+          <div>
+            <label class="config-label">Cánh / Áo choàng</label>
+            <div class="preset-pills" id="av-wing-pills"></div>
+          </div>
+          <div>
+            <label class="config-label">Thú cưng đi kèm</label>
+            <div class="preset-pills" id="av-pet-pills"></div>
+          </div>
+          <div>
+            <label class="config-label">Màu da</label>
+            <div class="color-swatches" id="av-skin-colors"></div>
+          </div>
+          <label class="checkbox-row" style="margin-top:4px;">
+            <input type="checkbox" id="av-fireworks-toggle" checked />
+            <span>🎆 Bật hiệu ứng pháo hoa khi trả lời đúng</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-save-avatar" class="btn btn-primary">Lưu Avatar</button>
       </div>
     </div>
   </div>

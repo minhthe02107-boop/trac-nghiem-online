@@ -1,6 +1,6 @@
 (() => {
   const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-  const PAGE_SIZE = 5;
+  const PAGE_SIZE = 1;
   const LS_USER_KEY = 'quiz_web_user_v1';
   const LS_HISTORY_KEY = 'quiz_web_history_v1';
 
@@ -144,6 +144,7 @@
 
   const state = {
     currentUser: null,
+    avatarConfig: null,
     sharedQuizzes: [],
     userUploads: [],
     historyAttempts: [],
@@ -157,6 +158,7 @@
     checked: [],
     currentIndex: 0,
     currentPage: 0,
+    instantFeedback: true,
     isFinalSubmitted: false,
     reviewFilter: 'all',
   };
@@ -340,6 +342,7 @@
     const count = Math.max(1, Math.min(state.bank.length, Number($('question-count-input').value) || state.bank.length));
     const shuffleQ = $('opt-shuffle-questions').checked;
     const shuffleO = $('opt-shuffle-options').checked;
+    const instantFeedback = $('opt-instant-feedback')?.checked ?? true;
 
     let pool = state.bank.map((q) => ({ ...q, options: [...q.options] }));
     if (shuffleQ) {
@@ -362,6 +365,7 @@
     beginSession(pool, {
       quizId: state.meta?.quizId || null,
       title: state.meta?.title || state.meta?.fileName || 'Bài trắc nghiệm',
+      instantFeedback,
     });
   }
 
@@ -387,12 +391,20 @@
     state.checked = info.checked || new Array(questions.length).fill(false);
     state.currentIndex = info.currentIndex || 0;
     state.currentPage = info.currentPage || 0;
+    state.instantFeedback = info.instantFeedback !== undefined ? Boolean(info.instantFeedback) : true;
+    if ($('opt-instant-feedback-live')) {
+      $('opt-instant-feedback-live').checked = state.instantFeedback;
+    }
     state.isFinalSubmitted = Boolean(info.isFinalSubmitted);
 
     showView('view-quiz');
     renderQuizPage();
     renderNavigator();
     updateQuizToolbar();
+    renderQuizAvatar('idle');
+    if ($('opt-fireworks-live') && state.avatarConfig) {
+      $('opt-fireworks-live').checked = state.avatarConfig.fireworks !== false;
+    }
     saveProgress();
   }
 
@@ -443,13 +455,8 @@
     const start = state.currentPage * PAGE_SIZE;
     const end = Math.min(total, start + PAGE_SIZE);
 
-    $('quiz-page-badge').textContent = `Trang ${state.currentPage + 1} / ${totalPages} (Câu ${start + 1} - ${end})`;
-
-    let pageAnswered = 0;
-    for (let i = start; i < end; i++) {
-      if (state.answers[i] !== null) pageAnswered++;
-    }
-    $('quiz-page-summary').textContent = `Trang này: đã chọn ${pageAnswered}/${end - start} câu`;
+    $('quiz-page-badge').textContent = `Câu ${state.currentPage + 1} / ${totalPages}`;
+    $('quiz-page-summary').textContent = state.answers[start] !== null ? 'Đã chọn đáp án' : 'Chưa chọn đáp án';
 
     $('btn-prev-page').disabled = state.currentPage === 0;
     $('btn-next-page').disabled = state.currentPage >= totalPages - 1;
@@ -542,15 +549,41 @@
   function handleSelectOption(idx, oIdx) {
     if (state.checked[idx]) return;
     state.answers[idx] = oIdx;
+    if ($('opt-instant-feedback-live')) {
+      state.instantFeedback = Boolean($('opt-instant-feedback-live').checked);
+    }
+    let instantResult = null;
+    if (state.instantFeedback) {
+      state.checked[idx] = true;
+      const q = state.sessionQuestions[idx];
+      if (q && q.correctIndex !== null) {
+        instantResult = oIdx === q.correctIndex;
+        if (instantResult) {
+          triggerAvatarReaction('happy');
+          const fwOn = $('opt-fireworks-live') ? $('opt-fireworks-live').checked : state.avatarConfig?.fireworks !== false;
+          if (fwOn && window.QuizAvatar) {
+            window.QuizAvatar.launchFireworks();
+          }
+        } else {
+          triggerAvatarReaction('sad');
+        }
+      }
+    }
     state.currentIndex = idx;
 
     renderQuizPage();
+    if (instantResult !== null && window.QuizAvatar) {
+      window.QuizAvatar.showFeedbackEffect(instantResult, document.getElementById(`q-card-${idx}`));
+    }
     renderNavigator();
     updateQuizToolbar();
     saveProgress();
 
     const autoAdvance = $('opt-auto-advance')?.checked;
     if (!autoAdvance) return;
+
+    const stepDelay = state.instantFeedback ? 900 : 180;
+    const pageDelay = state.instantFeedback ? 1150 : 280;
 
     const total = state.sessionQuestions.length;
     const totalPages = getTotalPages();
@@ -577,7 +610,7 @@
     if (nextOnPage !== -1) {
       setTimeout(() => {
         goToQuestion(nextOnPage, true);
-      }, 180);
+      }, stepDelay);
     } else if (state.currentPage + 1 < totalPages) {
       // All 5 questions on this page are answered -> auto-advance to next page!
       setTimeout(() => {
@@ -595,7 +628,7 @@
         renderQuizPage();
         renderNavigator();
         window.scrollTo({ top: 0, behavior: 'smooth' });
-      }, 280);
+      }, pageDelay);
     }
   }
 
@@ -644,6 +677,23 @@
         renderQuizPage();
         renderNavigator();
         window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    });
+
+    $('opt-instant-feedback-live').addEventListener('change', (e) => {
+      state.instantFeedback = Boolean(e.target.checked);
+      if ($('opt-instant-feedback')) {
+        $('opt-instant-feedback').checked = state.instantFeedback;
+      }
+    });
+
+    $('opt-fireworks-live').addEventListener('change', (e) => {
+      if (!state.avatarConfig && window.QuizAvatar) {
+        state.avatarConfig = window.QuizAvatar.loadAvatarConfig(state.currentUser?.username);
+      }
+      if (state.avatarConfig && window.QuizAvatar) {
+        state.avatarConfig.fireworks = Boolean(e.target.checked);
+        window.QuizAvatar.saveAvatarConfig(state.currentUser?.username, state.avatarConfig);
       }
     });
 
@@ -1307,6 +1357,13 @@
     });
     actions.appendChild(libBtn);
 
+    const avBtn = document.createElement('button');
+    avBtn.type = 'button';
+    avBtn.className = 'btn btn-outline btn-sm';
+    avBtn.textContent = '🎨 Avatar';
+    avBtn.addEventListener('click', openAvatarModal);
+    actions.appendChild(avBtn);
+
     if (u.role === 'admin') {
       const adminBtn = document.createElement('button');
       adminBtn.type = 'button';
@@ -1338,6 +1395,9 @@
     $('auth-gate-card').classList.toggle('hidden', loggedIn);
     $('authenticated-workspace').classList.toggle('hidden', !loggedIn);
     if (loggedIn) {
+      if (window.QuizAvatar) {
+        state.avatarConfig = window.QuizAvatar.loadAvatarConfig(state.currentUser.username);
+      }
       loadSharedQuizzes();
       loadUserUploads();
       loadHistory();
@@ -1540,10 +1600,215 @@
     });
   }
 
+  // ==================== 2D AVATAR COMPANION & CUSTOMIZER ====================
+  let avatarMoodTimer = null;
+  let draftAvatar = null;
+  let previewMood = 'idle';
+
+  function renderQuizAvatar(mood = 'idle', customMsg = null) {
+    if (!window.QuizAvatar) return;
+    if (!state.avatarConfig) {
+      state.avatarConfig = window.QuizAvatar.loadAvatarConfig(state.currentUser?.username);
+    }
+    const stage = $('quiz-avatar-stage');
+    const bubble = $('quiz-avatar-bubble');
+    if (!stage || !bubble) return;
+
+    stage.innerHTML = window.QuizAvatar.renderAvatarSVG(state.avatarConfig, mood);
+
+    let msg = customMsg;
+    if (!msg) {
+      const pool =
+        mood === 'happy'
+          ? window.QuizAvatar.HAPPY_MESSAGES
+          : mood === 'sad'
+            ? window.QuizAvatar.SAD_MESSAGES
+            : window.QuizAvatar.CHEER_MESSAGES;
+      msg = pool[Math.floor(Math.random() * pool.length)];
+    }
+    bubble.textContent = msg;
+    bubble.className = 'avatar-bubble' + (mood === 'happy' ? ' is-happy' : mood === 'sad' ? ' is-sad' : '');
+  }
+
+  function triggerAvatarReaction(mood) {
+    if (avatarMoodTimer) clearTimeout(avatarMoodTimer);
+    renderQuizAvatar(mood);
+    avatarMoodTimer = setTimeout(() => {
+      renderQuizAvatar('idle');
+    }, 3200);
+  }
+
+  function openAvatarModal() {
+    if (!window.QuizAvatar) return;
+    draftAvatar = { ...window.QuizAvatar.loadAvatarConfig(state.currentUser?.username) };
+    previewMood = 'idle';
+    renderAvatarCustomizerControls();
+    renderAvatarPreview();
+    $('modal-avatar').classList.remove('hidden');
+  }
+
+  function renderAvatarPreview() {
+    if (!window.QuizAvatar || !draftAvatar) return;
+    $('avatar-preview-stage').innerHTML = window.QuizAvatar.renderAvatarSVG(draftAvatar, previewMood);
+  }
+
+  function renderAvatarCustomizerControls() {
+    const faces = [
+      { id: 'cute', label: 'Dễ thương' },
+      { id: 'cool', label: 'Ngầu' },
+      { id: 'sparkle', label: 'Lấp lánh' },
+      { id: 'wink', label: 'Nháy mắt ;)' },
+      { id: 'catface', label: 'Mặt mèo :3' },
+    ];
+    const outfits = [
+      { id: 'hoodie', label: 'Áo Hoodie' },
+      { id: 'suit', label: 'Áo Vest' },
+      { id: 'tshirt', label: 'Áo Thun' },
+      { id: 'jacket', label: 'Áo Bomber' },
+      { id: 'uniform', label: 'Đồng phục' },
+      { id: 'idol', label: 'Idol Sân khấu' },
+      { id: 'kimono', label: 'Kimono' },
+      { id: 'ninja', label: 'Ninja' },
+      { id: 'astro', label: 'Phi hành gia' },
+    ];
+    const hairs = [
+      { id: 'short', label: 'Tóc ngắn' },
+      { id: 'spiky', label: 'Tóc vuốt' },
+      { id: 'undercut', label: 'Undercut' },
+      { id: 'wolfcut', label: 'Wolf-cut' },
+      { id: 'bob', label: 'Tóc Bob' },
+      { id: 'long', label: 'Tóc dài' },
+      { id: 'ponytail', label: 'Đuôi ngựa' },
+      { id: 'twintails', label: '2 Chùm' },
+      { id: 'curly', label: 'Tóc xoăn' },
+    ];
+    const accs = [
+      { id: 'none', label: 'Không có' },
+      { id: 'glasses', label: 'Kính cận' },
+      { id: 'sunglasses', label: 'Kính râm' },
+      { id: 'monocle', label: 'Kính 1 mắt' },
+      { id: 'scouter', label: 'Kính Scouter' },
+      { id: 'cap', label: 'Mũ lưỡi trai' },
+      { id: 'beanie', label: 'Mũ len' },
+      { id: 'witch', label: 'Mũ phù thủy' },
+      { id: 'headphones', label: 'Tai nghe' },
+      { id: 'catears', label: 'Tai mèo' },
+      { id: 'bunny_ears', label: 'Tai thỏ' },
+      { id: 'ribbon', label: 'Nơ xinh 🎀' },
+      { id: 'flower', label: 'Hoa anh đào 🌸' },
+      { id: 'bandaid', label: 'Băng cá nhân' },
+      { id: 'crown', label: 'Vương miện' },
+      { id: 'halo', label: 'Vòng thiên thần' },
+      { id: 'mask', label: 'Khẩu trang' },
+    ];
+    const wings = [
+      { id: 'none', label: 'Không có' },
+      { id: 'angel', label: 'Cánh Thiên Thần' },
+      { id: 'devil', label: 'Cánh Ác Quỷ' },
+      { id: 'butterfly', label: 'Cánh Bướm' },
+      { id: 'dragon', label: 'Cánh Rồng Lửa' },
+      { id: 'fairy', label: 'Cánh Tiên Pha Lê' },
+      { id: 'cyber', label: 'Cánh Cyber Neon' },
+      { id: 'cape', label: 'Áo choàng Anh hùng' },
+      { id: 'cloak', label: 'Áo choàng Pháp sư' },
+    ];
+    const pets = [
+      { id: 'none', label: 'Không có' },
+      { id: 'cat', label: 'Mèo trắng' },
+      { id: 'dog', label: 'Cún Shiba' },
+      { id: 'rabbit', label: 'Thỏ tai dài' },
+      { id: 'fox', label: 'Cáo nhỏ' },
+      { id: 'panda', label: 'Gấu trúc' },
+      { id: 'dragon_pet', label: 'Rồng con' },
+      { id: 'owl', label: 'Cú mèo' },
+      { id: 'ghost', label: 'Bé Ma' },
+      { id: 'robot', label: 'Robot bay' },
+    ];
+    const outfitColors = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#ef4444', '#1e293b'];
+    const hairColors = ['#2d2424', '#5c3a21', '#d97706', '#475569', '#ec4899', '#4f46e5'];
+    const skinColors = ['#fde2cc', '#fbd3b6', '#f0b88f', '#d99164', '#9f613b'];
+
+    const renderPills = (elId, items, key) => {
+      const el = $(elId);
+      el.innerHTML = '';
+      items.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pill-btn' + (draftAvatar[key] === item.id ? ' active' : '');
+        btn.textContent = item.label;
+        btn.addEventListener('click', () => {
+          draftAvatar[key] = item.id;
+          renderAvatarCustomizerControls();
+          renderAvatarPreview();
+        });
+        el.appendChild(btn);
+      });
+    };
+
+    const renderSwatches = (elId, colors, key) => {
+      const el = $(elId);
+      el.innerHTML = '';
+      colors.forEach((col) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'swatch-btn' + (draftAvatar[key] === col ? ' active' : '');
+        btn.style.background = col;
+        btn.addEventListener('click', () => {
+          draftAvatar[key] = col;
+          renderAvatarCustomizerControls();
+          renderAvatarPreview();
+        });
+        el.appendChild(btn);
+      });
+    };
+
+    renderPills('av-face-pills', faces, 'faceStyle');
+    renderPills('av-outfit-pills', outfits, 'outfit');
+    renderSwatches('av-outfit-colors', outfitColors, 'outfitColor');
+    renderPills('av-hair-pills', hairs, 'hairStyle');
+    renderSwatches('av-hair-colors', hairColors, 'hairColor');
+    renderPills('av-acc-pills', accs, 'accessory');
+    renderPills('av-wing-pills', wings, 'wing');
+    renderPills('av-pet-pills', pets, 'pet');
+    renderSwatches('av-skin-colors', skinColors, 'skin');
+    $('av-fireworks-toggle').checked = draftAvatar.fireworks !== false;
+  }
+
+  function initAvatarCustomizer() {
+    const close = () => $('modal-avatar').classList.add('hidden');
+    $('btn-close-avatar').addEventListener('click', close);
+    $('modal-avatar-backdrop').addEventListener('click', close);
+    $('btn-open-avatar-from-quiz').addEventListener('click', openAvatarModal);
+
+    document.querySelectorAll('[data-test-mood]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        previewMood = btn.dataset.testMood;
+        renderAvatarPreview();
+      });
+    });
+
+    $('av-fireworks-toggle').addEventListener('change', (e) => {
+      if (draftAvatar) draftAvatar.fireworks = Boolean(e.target.checked);
+    });
+
+    $('btn-save-avatar').addEventListener('click', () => {
+      if (draftAvatar && window.QuizAvatar) {
+        state.avatarConfig = { ...draftAvatar };
+        window.QuizAvatar.saveAvatarConfig(state.currentUser?.username, state.avatarConfig);
+        if ($('opt-fireworks-live')) {
+          $('opt-fireworks-live').checked = state.avatarConfig.fireworks !== false;
+        }
+        renderQuizAvatar('idle');
+      }
+      close();
+    });
+  }
+
   initUploadHandlers();
   initConfigControls();
   initQuizControls();
   initReviewControls();
   initInspectModal();
+  initAvatarCustomizer();
   initAuthAndCommunity();
 })();
