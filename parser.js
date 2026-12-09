@@ -204,13 +204,28 @@
               tableAnswers.set(k, v);
             }
           } else {
-            for (const row of tableTexts) {
-              const line = row.filter(Boolean).join('   ');
-              if (line.trim()) {
-                items.push({
-                  fullText: line,
-                  runs: [{ text: line, start: 0, end: line.length, bold: false, underline: false, color: null, highlight: null }],
-                });
+            for (const tr of rows) {
+              const cells = Array.from(tr.getElementsByTagName('w:tc'));
+              const mergedRuns = [];
+              let mergedText = '';
+              for (const tc of cells) {
+                for (const p of Array.from(tc.getElementsByTagName('w:p'))) {
+                  const pr = extractParagraphRuns(p);
+                  if (!pr.fullText.trim()) continue;
+                  if (mergedText) {
+                    const sepStart = mergedText.length;
+                    mergedText += '   ';
+                    mergedRuns.push({ text: '   ', start: sepStart, end: mergedText.length, bold: false, underline: false, color: null, highlight: null });
+                  }
+                  const offset = mergedText.length;
+                  mergedText += pr.fullText;
+                  for (const r of pr.runs) {
+                    mergedRuns.push({ ...r, start: r.start + offset, end: r.end + offset });
+                  }
+                }
+              }
+              if (mergedText.trim()) {
+                items.push({ fullText: mergedText, runs: mergedRuns });
               }
             }
           }
@@ -272,7 +287,7 @@
           for (const rChild of Array.from(child.childNodes)) {
             if (rChild.nodeName === 'w:t') {
               runText += rChild.textContent || '';
-            } else if (rChild.nodeName === 'w:tab') {
+            } else if (rChild.nodeName === 'w:tab' || rChild.nodeName === 'w:ptab') {
               runText += '\t';
             } else if (rChild.nodeName === 'w:br') {
               runText += '\n';
@@ -408,7 +423,7 @@
         for (const p of bucket.parts) {
           if (prevEndX !== null && p.x - prevEndX > 8 && !fullText.endsWith(' ') && !p.str.startsWith(' ')) {
             const gapStart = fullText.length;
-            const spacer = p.x - prevEndX > 25 ? '   ' : ' ';
+            const spacer = p.x - prevEndX > 14 ? '   ' : ' ';
             fullText += spacer;
             runs.push({ text: spacer, start: gapStart, end: fullText.length, bold: false, underline: false, color: null, highlight: null });
           }
@@ -733,11 +748,21 @@
   }
 
   function splitMultipleOptionsOnLine(rawLine, runs) {
-    const regex = /(?:^|(?:\s{2,}|\t))(\*?)\s*(?:\[([xX✓✔ ])\]\s*)?(?:\(([A-Ha-h])\)|([A-Ha-h])\s*[.)\]:])\s*/g;
+    // First check if line starts with an option marker (e.g. "a) ...", "A. ...", "*c) ...")
+    const startsLikeOption = /^\s*\*?\s*(?:\[[xX✓✔ ]\]\s*)?(?:\([A-Ha-h]\)|[A-Ha-h]\s*[.)\]:])\s+/.test(rawLine);
+    const regex = startsLikeOption
+      ? /(?:^|\s+|\t)(\*?)\s*(?:\[([xX✓✔ ])\]\s*)?(?:\(([A-Ha-h])\)|([A-Ha-h])\s*[.)\]:])\s+/g
+      : /(?:^|(?:\s{2,}|\t))(\*?)\s*(?:\[([xX✓✔ ])\]\s*)?(?:\(([A-Ha-h])\)|([A-Ha-h])\s*[.)\]:])\s*/g;
     const matches = [];
     let m;
     while ((m = regex.exec(rawLine)) !== null) {
       const letter = (m[3] || m[4]).toUpperCase();
+      // For subsequent matches on the same line, ensure letters are strictly increasing (e.g. A->B or C->D)
+      if (matches.length > 0) {
+        const prevIdx = LETTERS.indexOf(matches[matches.length - 1].letter);
+        const curIdx = LETTERS.indexOf(letter);
+        if (curIdx <= prevIdx) continue;
+      }
       matches.push({
         matchStart: m.index,
         contentStart: m.index + m[0].length,
