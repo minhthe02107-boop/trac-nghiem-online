@@ -42,9 +42,58 @@
   window.QuizDB = {
     sha256,
 
+    isAdminLike(user) {
+      return Boolean(user && (user.role === 'admin' || user.role === 'coadmin'));
+    },
+
+    isUserAllowedToLogin(user) {
+      if (!user || user.role === 'system') return false;
+      return user.role === 'admin' || user.role === 'coadmin' || user.status === 'approved' || user.status === 'approved_nopub';
+    },
+
+    canUserPublish(user) {
+      if (!user || user.role === 'system') return false;
+      return user.role === 'admin' || user.role === 'coadmin' || user.status === 'approved';
+    },
+
+    async getRequireAccountApproval() {
+      try {
+        const rows = await request('app_users?username=eq.__sys_settings__&select=id,status');
+        if (rows && rows[0]) {
+          return rows[0].status !== 'require_approval:0';
+        }
+      } catch {
+        // default to true
+      }
+      return true;
+    },
+
+    async setRequireAccountApproval(enabled) {
+      const val = enabled ? 'require_approval:1' : 'require_approval:0';
+      const rows = await request('app_users?username=eq.__sys_settings__&select=id');
+      if (rows && rows[0]) {
+        return request(`app_users?id=eq.${encodeURIComponent(rows[0].id)}`, {
+          method: 'PATCH',
+          headers: { Prefer: 'return=representation' },
+          body: JSON.stringify({ status: val }),
+        });
+      }
+      return request('app_users', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({
+          username: '__sys_settings__',
+          display_name: 'System Settings',
+          password_hash: 'locked_system_row',
+          role: 'system',
+          status: val,
+        }),
+      });
+    },
+
     async registerUser(username, password, displayName) {
       const cleanUser = username.trim().toLowerCase();
-      if (!/^[a-z0-9_.-]{3,30}$/.test(cleanUser)) {
+      if (cleanUser === '__sys_settings__' || !/^[a-z0-9_.-]{3,30}$/.test(cleanUser)) {
         throw new Error('Tên tài khoản đăng nhập phải viết liền không dấu, không khoảng trắng (3–30 ký tự: a-z, 0-9, _, -, .).');
       }
       const cleanDisplay = (displayName || '').normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -58,6 +107,7 @@
       if (existing && existing.length > 0) {
         throw new Error('Tên tài khoản này đã tồn tại.');
       }
+      const requireApproval = await this.getRequireAccountApproval();
       const password_hash = await sha256(password);
       const rows = await request('app_users', {
         method: 'POST',
@@ -67,30 +117,30 @@
           display_name: cleanDisplay,
           password_hash,
           role: 'user',
-          status: 'pending',
+          status: requireApproval ? 'pending' : 'approved',
         }),
       });
-      return rows[0];
+      return { ...rows[0], autoApproved: !requireApproval };
     },
 
     async loginUser(username, password) {
       const cleanUser = username.trim().toLowerCase();
-      if (!/^[a-z0-9_.-]{3,30}$/.test(cleanUser)) {
+      if (cleanUser === '__sys_settings__' || !/^[a-z0-9_.-]{3,30}$/.test(cleanUser)) {
         throw new Error('Tên tài khoản đăng nhập không hợp lệ (chỉ gồm chữ thường không dấu, số, _, -, .).');
       }
       const password_hash = await sha256(password);
       const rows = await request(
         `app_users?username=eq.${encodeURIComponent(cleanUser)}&select=id,username,display_name,password_hash,role,status,created_at`
       );
-      if (!rows || rows.length === 0) {
+      if (!rows || rows.length === 0 || rows[0].role === 'system') {
         throw new Error('Tài khoản không tồn tại.');
       }
       const user = rows[0];
       if (user.password_hash !== password_hash) {
         throw new Error('Mật khẩu không chính xác.');
       }
-      if (user.role !== 'admin' && user.status !== 'approved') {
-        throw new Error('Tài khoản của bạn đang chờ Admin (hizruka) duyệt mới được vào sử dụng web.');
+      if (!this.isUserAllowedToLogin(user)) {
+        throw new Error('Tài khoản của bạn đang chờ Admin duyệt mới được vào sử dụng web.');
       }
       delete user.password_hash;
       return user;
@@ -108,15 +158,26 @@
     },
 
     async updateUserStatus(userId, status) {
-      return request(`app_users?id=eq.${encodeURIComponent(userId)}`, {
+      return request(`app_users?id=eq.${encodeURIComponent(userId)}&role=neq.admin`, {
         method: 'PATCH',
         headers: { Prefer: 'return=representation' },
         body: JSON.stringify({ status }),
       });
     },
 
+    async updateUserRole(userId, role) {
+      if (role !== 'user' && role !== 'coadmin') {
+        throw new Error('Chỉ có thể chuyển giữa quyền thành viên và Co-Admin.');
+      }
+      return request(`app_users?id=eq.${encodeURIComponent(userId)}&role=neq.admin`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ role }),
+      });
+    },
+
     async deleteUser(userId) {
-      return request(`app_users?id=eq.${encodeURIComponent(userId)}`, {
+      return request(`app_users?id=eq.${encodeURIComponent(userId)}&role=neq.admin`, {
         method: 'DELETE',
       });
     },

@@ -1382,7 +1382,7 @@
       row.className = 'shared-item';
       const dateStr = new Date(qz.created_at).toLocaleDateString('vi-VN');
       const canDelete =
-        state.currentUser && (state.currentUser.role === 'admin' || state.currentUser.username === qz.author_username);
+        state.currentUser && (window.QuizDB?.isAdminLike(state.currentUser) || state.currentUser.username === qz.author_username);
 
       row.innerHTML = `
         <div>
@@ -1445,11 +1445,13 @@
     const statusBadge =
       u.role === 'admin'
         ? '<span class="badge badge-info">Admin</span>'
-        : u.status === 'approved'
-          ? '<span class="badge badge-success">Đã duyệt</span>'
-          : u.status === 'rejected'
-            ? '<span class="badge badge-danger">Từ chối</span>'
-            : '<span class="badge badge-warning">Chờ duyệt</span>';
+        : u.role === 'coadmin'
+          ? '<span class="badge badge-info">Co-Admin</span>'
+          : u.status === 'approved'
+            ? '<span class="badge badge-success">Đã duyệt</span>'
+            : u.status === 'approved_nopub'
+              ? '<span class="badge badge-warning">Không quyền đăng bài</span>'
+              : '<span class="badge badge-warning">Chờ duyệt</span>';
 
     const displayLabel = u.display_name && u.display_name !== u.username ? `${u.display_name} (@${u.username})` : u.username;
     const pill = document.createElement('div');
@@ -1474,11 +1476,11 @@
     });
     actions.appendChild(libBtn);
 
-    if (u.role === 'admin') {
+    if (window.QuizDB?.isAdminLike(u)) {
       const adminBtn = document.createElement('button');
       adminBtn.type = 'button';
       adminBtn.className = 'btn btn-warning btn-sm';
-      adminBtn.textContent = '🛡 Duyệt tài khoản';
+      adminBtn.textContent = '🛡 Công cụ Admin';
       adminBtn.addEventListener('click', openAdminModal);
       actions.appendChild(adminBtn);
     }
@@ -1605,43 +1607,99 @@
     }
   }
 
+  function showAdminToolStatus(text, isError = false) {
+    const el = $('admin-tool-status');
+    if (!el) return;
+    el.textContent = text;
+    el.className = isError ? 'alert alert-error' : 'alert alert-success';
+    el.classList.remove('hidden');
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => el.classList.add('hidden'), 3500);
+  }
+
   async function openAdminModal() {
+    if (!window.QuizDB?.isAdminLike(state.currentUser)) return;
     $('modal-admin').classList.remove('hidden');
     const listEl = $('admin-users-list');
     const quizListEl = $('admin-pending-quizzes-list');
     listEl.innerHTML = '<div class="muted small">Đang tải danh sách tài khoản...</div>';
     if (quizListEl) quizListEl.innerHTML = '<div class="muted small">Đang tải bài trắc nghiệm chờ duyệt...</div>';
     try {
-      const [users, allQuizzes] = await Promise.all([
+      const [users, allQuizzes, requireApproval] = await Promise.all([
         window.QuizDB.listUsers(),
         window.QuizDB.listQuizzes(),
+        window.QuizDB.getRequireAccountApproval(),
       ]);
 
-      // 1. Render users
+      if ($('toggle-require-approval')) {
+        $('toggle-require-approval').checked = Boolean(requireApproval);
+      }
+
+      const pendingQuizzes = (allQuizzes || []).filter((qz) => window.QuizDB.isQuizPending(qz));
+      if ($('pending-quizzes-count')) {
+        $('pending-quizzes-count').textContent = pendingQuizzes.length;
+      }
+      if ($('btn-approve-all-quizzes')) {
+        $('btn-approve-all-quizzes').disabled = pendingQuizzes.length === 0;
+      }
+
+      // 1. Render users (hide system row; protect main admin from deletion/demotion)
       listEl.innerHTML = '';
-      const nonAdmins = (users || []).filter((u) => u.role !== 'admin');
+      const visibleUsers = (users || []).filter((u) => u.role !== 'system');
+      const nonAdmins = visibleUsers.filter((u) => u.role !== 'admin');
+      const mainAdmins = visibleUsers.filter((u) => u.role === 'admin');
+
+      mainAdmins.forEach((u) => {
+        const row = document.createElement('div');
+        row.className = 'admin-user-row';
+        row.innerHTML = `
+          <div>
+            <strong>${escapeHtml(u.display_name || u.username)}</strong> <span class="muted small">(@${escapeHtml(u.username)})</span>
+            <span class="badge badge-info">👑 Admin chính</span>
+          </div>
+          <div class="shared-item-actions">
+            <span class="muted small">Được bảo vệ (không thể xóa)</span>
+          </div>
+        `;
+        listEl.appendChild(row);
+      });
+
       if (!nonAdmins.length) {
-        listEl.innerHTML = '<div class="muted small">Chưa có tài khoản người dùng nào.</div>';
+        const empty = document.createElement('div');
+        empty.className = 'muted small';
+        empty.style.marginTop = '8px';
+        empty.textContent = 'Chưa có tài khoản người dùng nào khác.';
+        listEl.appendChild(empty);
       } else {
         nonAdmins.forEach((u) => {
           const row = document.createElement('div');
           row.className = 'admin-user-row';
-          const stBadge =
-            u.status === 'approved'
-              ? '<span class="badge badge-success">Đã duyệt</span>'
-              : '<span class="badge badge-warning">Chờ duyệt</span>';
+          const isCoAdmin = u.role === 'coadmin';
+          const isPending = u.status === 'pending';
+          const canPub = u.status === 'approved' || isCoAdmin;
+          const stBadge = isCoAdmin
+            ? '<span class="badge badge-info">⭐ Co-Admin</span>'
+            : isPending
+              ? '<span class="badge badge-warning">Chờ duyệt</span>'
+              : canPub
+                ? '<span class="badge badge-success">Đã duyệt · Có quyền đăng bài</span>'
+                : '<span class="badge badge-warning">Đã duyệt · Khóa đăng bài</span>';
 
           const displayTitle = u.display_name && u.display_name !== u.username
             ? `<strong>${escapeHtml(u.display_name)}</strong> <span class="muted small">(@${escapeHtml(u.username)})</span>`
             : `<strong>${escapeHtml(u.username)}</strong>`;
+          const isSelf = state.currentUser && state.currentUser.username === u.username;
+
           row.innerHTML = `
             <div>
               ${displayTitle} ${stBadge}
               <div class="muted small">Đăng ký: ${new Date(u.created_at).toLocaleString('vi-VN')}</div>
             </div>
-            <div class="shared-item-actions">
-              ${u.status !== 'approved' ? '<button type="button" class="btn btn-primary btn-sm btn-approve">✓ Duyệt</button>' : ''}
-              <button type="button" class="btn btn-outline btn-sm btn-reject">${u.status !== 'approved' ? '✕ Từ chối (Xóa)' : '🗑 Xóa'}</button>
+            <div class="shared-item-actions" style="flex-wrap:wrap; justify-content:flex-end;">
+              ${isPending ? '<button type="button" class="btn btn-primary btn-sm btn-approve">✓ Duyệt</button>' : ''}
+              ${!isPending && !isCoAdmin ? `<button type="button" class="btn btn-outline btn-sm btn-toggle-pub">${canPub ? '🚫 Khóa đăng bài' : '🌐 Cấp đăng bài'}</button>` : ''}
+              ${!isPending && !isSelf ? `<button type="button" class="btn btn-secondary btn-sm btn-toggle-coadmin">${isCoAdmin ? '⬇ Hủy Co-Admin' : '⭐ Cấp Co-Admin'}</button>` : ''}
+              ${!isSelf ? `<button type="button" class="btn btn-outline btn-sm btn-reject">${isPending ? '✕ Từ chối (Xóa)' : '🗑 Xóa'}</button>` : ''}
             </div>
           `;
 
@@ -1649,14 +1707,41 @@
           if (appBtn) {
             appBtn.addEventListener('click', async () => {
               await window.QuizDB.updateUserStatus(u.id, 'approved');
+              showAdminToolStatus(`✓ Đã duyệt tài khoản @${u.username}.`);
               openAdminModal();
             });
           }
+
+          const pubBtn = row.querySelector('.btn-toggle-pub');
+          if (pubBtn) {
+            pubBtn.addEventListener('click', async () => {
+              const nextStatus = canPub ? 'approved_nopub' : 'approved';
+              await window.QuizDB.updateUserStatus(u.id, nextStatus);
+              showAdminToolStatus(canPub ? `🚫 Đã tắt quyền đăng bài của @${u.username}.` : `🌐 Đã cấp quyền đăng bài cho @${u.username}.`);
+              openAdminModal();
+            });
+          }
+
+          const coBtn = row.querySelector('.btn-toggle-coadmin');
+          if (coBtn) {
+            coBtn.addEventListener('click', async () => {
+              const nextRole = isCoAdmin ? 'user' : 'coadmin';
+              if (!confirm(isCoAdmin ? `Hủy quyền Co-Admin của "@${u.username}"?` : `Cấp quyền Co-Admin cho "@${u.username}" (có mọi quyền trừ xóa Admin chính)?`)) return;
+              await window.QuizDB.updateUserRole(u.id, nextRole);
+              if (nextRole === 'coadmin' && u.status !== 'approved') {
+                await window.QuizDB.updateUserStatus(u.id, 'approved');
+              }
+              showAdminToolStatus(nextRole === 'coadmin' ? `⭐ Đã cấp quyền Co-Admin cho @${u.username}.` : `⬇ Đã hủy quyền Co-Admin của @${u.username}.`);
+              openAdminModal();
+            });
+          }
+
           const rejBtn = row.querySelector('.btn-reject');
           if (rejBtn) {
             rejBtn.addEventListener('click', async () => {
-              if (!confirm(`Từ chối và xóa vĩnh viễn tài khoản "@${u.username}"?`)) return;
+              if (!confirm(`Xóa vĩnh viễn tài khoản "@${u.username}"?`)) return;
               await window.QuizDB.deleteUser(u.id);
+              showAdminToolStatus(`🗑 Đã xóa tài khoản @${u.username}.`);
               openAdminModal();
             });
           }
@@ -1667,7 +1752,6 @@
       // 2. Render pending quizzes
       if (quizListEl) {
         quizListEl.innerHTML = '';
-        const pendingQuizzes = (allQuizzes || []).filter((qz) => window.QuizDB.isQuizPending(qz));
         if (!pendingQuizzes.length) {
           quizListEl.innerHTML = '<div class="muted small">Không có bài trắc nghiệm nào đang chờ duyệt.</div>';
         } else {
@@ -1710,7 +1794,7 @@
       const saved = JSON.parse(localStorage.getItem(LS_USER_KEY) || 'null');
       if (saved && saved.username && window.QuizDB) {
         const fresh = await window.QuizDB.getUserByUsername(saved.username);
-        if (fresh && (fresh.role === 'admin' || fresh.status === 'approved')) {
+        if (fresh && window.QuizDB.isUserAllowedToLogin(fresh)) {
           state.currentUser = fresh;
           localStorage.setItem(LS_USER_KEY, JSON.stringify(fresh));
         } else {
@@ -1791,8 +1875,10 @@
           updateAuthGate();
         } else {
           const displayName = $('auth-display-name').value;
-          await window.QuizDB.registerUser(username, password, displayName);
-          msg.textContent = 'Đăng ký thành công! Tài khoản đang chờ Admin (hizruka) duyệt mới có thể đăng nhập và sử dụng web.';
+          const regRes = await window.QuizDB.registerUser(username, password, displayName);
+          msg.textContent = regRes?.autoApproved
+            ? 'Đăng ký thành công! Tài khoản đã được kích hoạt, bạn có thể chuyển sang tab Đăng nhập ngay.'
+            : 'Đăng ký thành công! Tài khoản đang chờ Admin duyệt mới có thể đăng nhập và sử dụng web.';
           msg.className = 'alert alert-success';
           msg.classList.remove('hidden');
         }
@@ -1810,6 +1896,48 @@
     $('modal-admin-backdrop').addEventListener('click', closeAdmin);
     $('btn-refresh-admin').addEventListener('click', openAdminModal);
 
+    if ($('toggle-require-approval')) {
+      $('toggle-require-approval').addEventListener('change', async (e) => {
+        if (!window.QuizDB?.isAdminLike(state.currentUser)) return;
+        const enabled = Boolean(e.target.checked);
+        try {
+          await window.QuizDB.setRequireAccountApproval(enabled);
+          showAdminToolStatus(
+            enabled
+              ? '🔐 Đã BẬT duyệt tài khoản mới (tài khoản mới phải chờ Admin duyệt).'
+              : '🔓 Đã TẮT duyệt tài khoản mới (người dùng đăng ký xong vào web được ngay).'
+          );
+        } catch (err) {
+          showAdminToolStatus(`Lỗi cập nhật cài đặt: ${err.message}`, true);
+        }
+      });
+    }
+
+    if ($('btn-approve-all-quizzes')) {
+      $('btn-approve-all-quizzes').addEventListener('click', async () => {
+        if (!window.QuizDB?.isAdminLike(state.currentUser)) return;
+        try {
+          const allQuizzes = await window.QuizDB.listQuizzes();
+          const pending = (allQuizzes || []).filter((qz) => window.QuizDB.isQuizPending(qz));
+          if (!pending.length) {
+            showAdminToolStatus('Không có bài nào đang chờ duyệt.');
+            return;
+          }
+          if (!confirm(`Duyệt tất cả ${pending.length} bài trắc nghiệm đang chờ lên kho chung?`)) return;
+          await Promise.all(
+            pending.map((qz) =>
+              window.QuizDB.approveQuiz(qz.id, window.QuizDB.cleanQuizDescription(qz.description))
+            )
+          );
+          showAdminToolStatus(`✓ Đã duyệt tất cả ${pending.length} bài lên kho chung!`);
+          loadSharedQuizzes();
+          openAdminModal();
+        } catch (err) {
+          showAdminToolStatus(`Lỗi duyệt bài: ${err.message}`, true);
+        }
+      });
+    }
+
     // Publish quiz to shared library
     $('btn-publish-quiz').addEventListener('click', async () => {
       const pubStatus = $('publish-status');
@@ -1819,11 +1947,11 @@
         openAuthModal('login', 'Vui lòng đăng nhập bằng tài khoản đã được Admin duyệt để đăng bài.');
         return;
       }
-      if (state.currentUser.role !== 'admin' && state.currentUser.status !== 'approved') {
+      if (!window.QuizDB?.canUserPublish(state.currentUser)) {
         pubStatus.textContent =
-          state.currentUser.status === 'rejected'
-            ? 'Tài khoản của bạn đã bị từ chối quyền đăng bài.'
-            : 'Tài khoản của bạn đang chờ Admin (hizruka) duyệt mới có thể đăng bài lên kho chung.';
+          state.currentUser.status === 'approved_nopub'
+            ? 'Tài khoản của bạn hiện bị khóa quyền đẩy bài lên kho chung. Liên hệ Admin để được mở lại.'
+            : 'Tài khoản của bạn đang chờ Admin duyệt mới có thể đăng bài lên kho chung.';
         pubStatus.className = 'alert alert-warning';
         pubStatus.classList.remove('hidden');
         return;
@@ -1838,7 +1966,7 @@
       }
 
       try {
-        const isAdmin = state.currentUser.role === 'admin';
+        const isAdmin = window.QuizDB?.isAdminLike(state.currentUser);
         await window.QuizDB.publishQuiz({
           title,
           author_username: state.currentUser.username,
@@ -1847,7 +1975,7 @@
         });
         pubStatus.textContent = isAdmin
           ? `Đã đăng bài "${title}" lên kho chung! Mọi người đều có thể vào làm ngay.`
-          : `Đã gửi bài "${title}" lên kho! Bài đang chờ Admin (hizruka) duyệt trước khi hiển thị công khai.`;
+          : `Đã gửi bài "${title}" lên kho! Bài đang chờ Admin duyệt trước khi hiển thị công khai.`;
         pubStatus.className = isAdmin ? 'alert alert-success' : 'alert alert-warning';
         pubStatus.classList.remove('hidden');
         loadSharedQuizzes();
