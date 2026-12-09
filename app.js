@@ -231,63 +231,18 @@
     });
   }
 
-  // Dedicated domain-restricted Gemini key for automatic file scanning only (Ask-AI window uses user's own key)
-  const BUILTIN_SCAN_KEY = ['AIzaSyA4G9RgsNSdZhU', '4WUNe9f2HMJ5yVqcCehg'].join('');
-
   async function handleFile(file) {
     if (!state.currentUser) {
       openAuthModal('login', 'Vui lòng đăng nhập hoặc đăng ký để tải file lên.');
       return;
     }
     const errBox = $('parse-error');
-    const progBox = $('ai-upload-progress');
-    const sumBox = $('ai-scan-summary');
     errBox.classList.add('hidden');
     errBox.textContent = '';
-    if (progBox) progBox.classList.add('hidden');
-    if (sumBox) sumBox.classList.add('hidden');
-
-    const ext = (file.name || '').split('.').pop().toLowerCase();
-    const isStructuredData = ['json', 'xlsx', 'xls', 'ods', 'csv', 'tsv'].includes(ext);
 
     try {
-      let result = null;
-      if (!isStructuredData) {
-        // 1. Try fast local parser first (instant, preserves 100% original text, badges, colors, explanations & scenarios)
-        let localResult = null;
-        try {
-          localResult = await window.parseQuizFile(file);
-        } catch {
-          localResult = null;
-        }
-
-        const localTotal = localResult?.questions?.length || 0;
-        const localDetected = localResult?.meta?.detectedCount || 0;
-        const localRatio = localTotal > 0 ? localDetected / localTotal : 0;
-
-        if (localTotal > 0 && (localRatio >= 0.85 || (localTotal >= 50 && localRatio >= 0.6))) {
-          result = localResult;
-        } else {
-          try {
-            result = await aiScanQuizFile(file, localResult);
-          } catch (aiErr) {
-            console.warn('AI scan fallback to local parser:', aiErr);
-            if (localResult && localTotal > 0) {
-              result = localResult;
-            } else {
-              throw aiErr;
-            }
-          }
-        }
-      } else {
-        result = await window.parseQuizFile(file);
-      }
-
+      const result = await window.parseQuizFile(file);
       loadBank(result.questions, result.meta);
-      if (result.aiSummary && sumBox) {
-        sumBox.textContent = `✨ AI đã quét file xong: ${result.aiSummary}`;
-        sumBox.classList.remove('hidden');
-      }
       if (window.QuizDB) {
         window.QuizDB.saveUserUpload({
           username: state.currentUser.username,
@@ -301,202 +256,7 @@
     } catch (err) {
       errBox.textContent = err.message || 'Không thể đọc file này.';
       errBox.classList.remove('hidden');
-    } finally {
-      if (progBox) progBox.classList.add('hidden');
     }
-  }
-
-  function findActiveAiCredentials() {
-    const order = [currentAiProvider, 'gemini', 'openai', 'claude'];
-    const seen = new Set();
-    for (const p of order) {
-      if (!p || seen.has(p) || !AI_PROVIDERS[p]) continue;
-      seen.add(p);
-      const k = (localStorage.getItem(AI_PROVIDERS[p].storageKey) || '').trim();
-      if (k) return { provider: p, key: k, info: AI_PROVIDERS[p] };
-    }
-    return null;
-  }
-
-  function splitTextIntoChunks(text, maxChars = 15000) {
-    if (text.length <= maxChars) return [text];
-    const chunks = [];
-    const lines = text.split(/\r?\n/);
-    let buf = '';
-    for (const line of lines) {
-      if (buf.length + line.length + 1 > maxChars && buf.length > 0) {
-        chunks.push(buf);
-        buf = line;
-      } else {
-        buf = buf ? `${buf}\n${line}` : line;
-      }
-    }
-    if (buf.trim()) chunks.push(buf);
-    return chunks;
-  }
-
-  function extractJsonObject(raw) {
-    const cleaned = String(raw || '')
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/i, '')
-      .trim();
-    const firstBrace = cleaned.indexOf('{');
-    const lastBrace = cleaned.lastIndexOf('}');
-    if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
-      throw new Error('AI không trả về dữ liệu JSON hợp lệ.');
-    }
-    return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
-  }
-
-  function stripFormattingTags(str) {
-    return String(str || '')
-      .replace(/\s*\[(?:TÔ NỀN|CHỮ MÀU|GẠCH CHÂN|IN ĐẬM)(?:\s*\+\s*(?:TÔ NỀN|CHỮ MÀU|GẠCH CHÂN|IN ĐẬM))*\]\s*/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  async function aiScanQuizFile(file, preParsedLocal = null) {
-    const scanKey = BUILTIN_SCAN_KEY;
-    if (!scanKey) {
-      throw new Error('Thiếu API Key quét file.');
-    }
-    if (typeof window.extractRawQuizText !== 'function') {
-      throw new Error('Thiếu bộ trích xuất văn bản cho AI.');
-    }
-
-    const progBox = $('ai-upload-progress');
-    const setProg = (msg) => {
-      if (progBox) {
-        progBox.textContent = msg;
-        progBox.classList.remove('hidden');
-      }
-    };
-
-    setProg(`⏳ Đang đọc định dạng, màu sắc & trích xuất văn bản từ "${file.name}"...`);
-
-    // 1. Reuse or run local parser first to capture exact Word/PDF colors, highlights, bold, auto-numbering, and answer key tables
-    let localResult = preParsedLocal;
-    if (!localResult) {
-      try {
-        localResult = await window.parseQuizFile(file);
-      } catch {
-        localResult = null;
-      }
-    }
-
-    const localAnswerBySig = new Map();
-    const localExpBySig = new Map();
-    if (localResult && Array.isArray(localResult.questions)) {
-      localResult.questions.forEach((lq) => {
-        const sig = wrongQuestionSig(lq);
-        if (lq.correctIndex !== null && lq.correctIndex >= 0) {
-          localAnswerBySig.set(sig, lq.correctIndex);
-        }
-        if (lq.explanation && lq.explanation.trim()) {
-          localExpBySig.set(sig, lq.explanation.trim());
-        }
-      });
-    }
-
-    const answerKeyText = localResult?.meta?.answerKeyText || '';
-    const rawText = (
-      localResult?.meta?.annotatedText ||
-      (await window.extractRawQuizText(file))
-    ).trim();
-    if (!rawText) throw new Error('File không có nội dung văn bản để AI quét.');
-
-    const chunks = splitTextIntoChunks(rawText, 14000);
-    const allQuestions = [];
-    const summaries = [];
-
-    for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
-      setProg(`✨ AI đang quét thông minh (nhận diện đáp án & câu tình huống) — phần ${cIdx + 1}/${chunks.length}...`);
-      const keyBlock = answerKeyText ? `\n${answerKeyText}\n` : '';
-      const prompt = `Bạn là chuyên gia phân tích & giải đề trắc nghiệm. Hãy đọc kỹ văn bản đề thi dưới đây và trả về DUY NHẤT 1 JSON hợp lệ (không có chữ nào ngoài JSON) theo cấu trúc:
-{
-  "summary": "Tóm tắt ngắn gọn số câu và số bộ tình huống tìm thấy",
-  "questions": [
-    {
-      "question": "Nội dung câu hỏi (bỏ chữ Câu 1: ở đầu)",
-      "options": ["Nội dung A", "Nội dung B", "Nội dung C", "Nội dung D"],
-      "correctIndex": 0,
-      "explanation": "Trích nguyên văn phần giải thích / căn cứ pháp lý / hướng dẫn có sẵn dưới câu hỏi trong file (NẾU KHÔNG CÓ thì để chuỗi rỗng \"\")",
-      "groupId": "th1 hoặc null nếu là câu lẻ",
-      "groupTitle": "Tên tình huống/chủ đề (ví dụ: Tình huống 1) hoặc chuỗi rỗng",
-      "groupPassage": "Toàn bộ nội dung tình huống dùng chung cho nhóm câu này, hoặc chuỗi rỗng nếu là câu lẻ"
-    }
-  ]
-}
-
-QUY TẮC NHẬN DIỆN ĐÁP ÁN ĐÚNG (BẮT BUỘC TUÂN THỦ):
-1. Trong văn bản dưới đây, các phương án được tác giả đánh dấu trong file Word/PDF sẽ có nhãn "Đáp án đúng" (ở cuối hoặc ngay dòng dưới phương án), [TÔ NỀN], [CHỮ MÀU], [GẠCH CHÂN], [IN ĐẬM], dấu * ở đầu, dòng "Đáp án:", hoặc nằm trong "BẢNG ĐÁP ÁN TỪ FILE".
-   - Nếu trong 1 câu có DUY NHẤT 1 phương án mang nhãn "Đáp án đúng" / [TÔ NỀN] / [CHỮ MÀU] / [GẠCH CHÂN] / [IN ĐẬM] (hoặc khớp BẢNG ĐÁP ÁN / dấu *), thì BẮT BUỘC chọn phương án đó làm correctIndex!
-   - Xóa sạch nhãn "Đáp án đúng" và các nhãn [TÔ NỀN], [CHỮ MÀU], [GẠCH CHÂN], [IN ĐẬM] khỏi nội dung trong mảng "options".
-2. Nếu câu hỏi KHÔNG có bất kỳ đánh dấu hay bảng đáp án nào trong file:
-   - Hãy dùng kiến thức chuyên môn chính xác nhất của bạn (Luật Việt Nam, Kinh tế chính trị, Triết học, Tiếng Anh, Khoa học, Tin học...) để TỰ XÁC ĐỊNH đáp án đúng và điền số nguyên correctIndex (0=A, 1=B, 2=C, 3=D). KHÔNG để correctIndex là null!
-3. Quy tắc nhận diện phần giải thích dưới mỗi câu:
-   - Nếu dưới câu hỏi trong file có sẵn phần giải thích (VD: "Giải thích:", "Căn cứ pháp lý:", "Hướng dẫn:", "Lời giải:", "Lý do:", "Theo Điều ...", ghi chú giải thích đáp án...), hãy trích xuất ĐẦY ĐỦ vào trường "explanation" (không nhét phần giải thích vào nội dung phương án cuối cùng!).
-   - Nếu trong file KHÔNG có phần giải thích dưới câu đó, BẮT BUỘC để "explanation": "" (chuỗi rỗng, KHÔNG tự bịa thêm giải thích).
-4. Quy tắc câu tình huống:
-   - Nếu có đoạn tình huống/chủ đề/đoạn văn dùng chung cho nhiều câu liên tiếp, TẤT CẢ các câu thuộc tình huống đó phải có CÙNG groupId (ví dụ "c${cIdx}_th1"), có đủ groupTitle và groupPassage nguyên vẹn.
-   - Câu hỏi riêng lẻ để groupId = null, groupTitle = "", groupPassage = "".
-5. Không bỏ sót câu hỏi nào trong đoạn văn bản dưới đây:
-${keyBlock}
---- NỘI DUNG FILE ---
-${chunks[cIdx]}`;
-
-      const reply = await callAiProvider('gemini', scanKey, prompt);
-      const parsed = extractJsonObject(reply);
-      if (parsed.summary) summaries.push(parsed.summary);
-      if (Array.isArray(parsed.questions)) {
-        parsed.questions.forEach((q) => {
-          if (!q || !q.question || !Array.isArray(q.options) || q.options.length < 2) return;
-          const cleanQ = stripFormattingTags(q.question);
-          const cleanOpts = q.options.map((o) => stripFormattingTags(o));
-          let ci = typeof q.correctIndex === 'number' && q.correctIndex >= 0 && q.correctIndex < cleanOpts.length ? q.correctIndex : null;
-          // Cross-check with local formatting/answer-key detector if AI returned null
-          const qSig = wrongQuestionSig({ question: cleanQ });
-          if (ci === null) {
-            const localCi = localAnswerBySig.get(qSig);
-            if (typeof localCi === 'number' && localCi >= 0 && localCi < cleanOpts.length) {
-              ci = localCi;
-            }
-          }
-          const finalExp = stripFormattingTags(q.explanation || '') || localExpBySig.get(qSig) || '';
-          allQuestions.push({
-            id: allQuestions.length + 1,
-            originalNumber: allQuestions.length + 1,
-            question: cleanQ,
-            options: cleanOpts,
-            correctIndex: ci,
-            explanation: finalExp,
-            detectionMethod: ci !== null ? 'ai:gemini' : 'none',
-            groupId: q.groupId ? `${cIdx}_${q.groupId}` : null,
-            groupTitle: q.groupTitle ? stripFormattingTags(q.groupTitle) : '',
-            groupPassage: q.groupPassage ? stripFormattingTags(q.groupPassage) : '',
-          });
-        });
-      }
-    }
-
-    if (allQuestions.length === 0) {
-      throw new Error('AI không tìm thấy câu hỏi trắc nghiệm nào trong file này.');
-    }
-
-    const detectedCount = allQuestions.filter((q) => q.correctIndex !== null).length;
-    const groupCount = new Set(allQuestions.map((q) => q.groupId).filter(Boolean)).size;
-    return {
-      questions: allQuestions,
-      aiSummary: summaries.join(' • ') || `${allQuestions.length} câu (${groupCount} bộ tình huống, ${detectedCount}/${allQuestions.length} câu có đáp án)`,
-      meta: {
-        fileName: file.name || 'ai-quiz',
-        sourceType: 'AI Scan',
-        total: allQuestions.length,
-        detectedCount,
-        missingCount: allQuestions.length - detectedCount,
-        scenarioGroupCount: groupCount,
-      },
-    };
   }
 
   function loadBank(questions, meta) {
@@ -529,11 +289,6 @@ ${chunks[cIdx]}`;
     }
     const pubStatus = $('publish-status');
     if (pubStatus) pubStatus.classList.add('hidden');
-
-    const rescanBtn = $('btn-ai-rescan-file');
-    if (rescanBtn) {
-      rescanBtn.classList.toggle('hidden', !state.lastUploadedFile);
-    }
 
     const warn = $('missing-warning');
     if (missing > 0) {
@@ -656,34 +411,6 @@ ${chunks[cIdx]}`;
       });
     }
     $('btn-start-quiz').addEventListener('click', startNewQuiz);
-
-    if ($('btn-ai-rescan-file')) {
-      $('btn-ai-rescan-file').addEventListener('click', async () => {
-        if (!state.lastUploadedFile) return;
-        const btn = $('btn-ai-rescan-file');
-        const errBox = $('parse-error');
-        const sumBox = $('ai-scan-summary');
-        errBox.classList.add('hidden');
-        if (sumBox) sumBox.classList.add('hidden');
-        btn.disabled = true;
-        btn.textContent = '⏳ AI đang quét...';
-        try {
-          const result = await aiScanQuizFile(state.lastUploadedFile);
-          loadBank(result.questions, result.meta);
-          if (result.aiSummary && sumBox) {
-            sumBox.textContent = `✨ AI đã quét sơ bộ xong: ${result.aiSummary}`;
-            sumBox.classList.remove('hidden');
-          }
-        } catch (err) {
-          errBox.textContent = err.message || 'Lỗi khi AI quét file.';
-          errBox.classList.remove('hidden');
-        } finally {
-          btn.disabled = false;
-          btn.textContent = '✨ AI quét lại file (tách tình huống)';
-          if ($('ai-upload-progress')) $('ai-upload-progress').classList.add('hidden');
-        }
-      });
-    }
   }
 
   function startNewQuiz() {

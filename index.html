@@ -15,7 +15,7 @@
   <script src="avatar-art-extra.js?v=3" defer></script>
   <script src="avatar.js?v=5" defer></script>
   <script src="parser.js?v=6" defer></script>
-  <script src="app.js?v=23" defer></script>
+  <script src="app.js?v=24" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -117,12 +117,11 @@
             <input type="file" id="file-input" accept=".docx,.doc,.pdf,.txt,.md,.rtf,.odt,.html,.htm,.xlsx,.xls,.ods,.csv,.tsv,.json" hidden />
           </div>
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:10px; flex-wrap:wrap;">
-            <span class="muted small">✨ Hệ thống tự động dùng AI quét file, tách bộ câu tình huống &amp; nhận diện đáp án.</span>
+            <span class="muted small">⚡ Tự động tách câu hỏi, bộ tình huống, đáp án đúng &amp; giải thích trực tiếp trên máy.</span>
             <button type="button" id="btn-load-sample" class="btn btn-secondary btn-sm">
               ⚡ Dùng thử đề mẫu (15 câu)
             </button>
           </div>
-          <div id="ai-upload-progress" class="alert alert-info hidden" style="margin-top:10px;"></div>
           <div id="parse-error" class="alert alert-error hidden"></div>
         </div>
 
@@ -139,7 +138,6 @@
           </button>
         </div>
 
-        <div id="ai-scan-summary" class="alert alert-success hidden"></div>
         <div id="missing-warning" class="alert alert-warning hidden"></div>
 
         <div class="config-grid">
