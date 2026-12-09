@@ -253,11 +253,31 @@
     try {
       let result = null;
       if (!isStructuredData) {
+        // 1. Try fast local parser first (instant, preserves 100% original text, badges, colors, explanations & scenarios)
+        let localResult = null;
         try {
-          result = await aiScanQuizFile(file);
-        } catch (aiErr) {
-          console.warn('AI scan fallback to local parser:', aiErr);
-          result = await window.parseQuizFile(file);
+          localResult = await window.parseQuizFile(file);
+        } catch {
+          localResult = null;
+        }
+
+        const localTotal = localResult?.questions?.length || 0;
+        const localDetected = localResult?.meta?.detectedCount || 0;
+        const localRatio = localTotal > 0 ? localDetected / localTotal : 0;
+
+        if (localTotal > 0 && (localRatio >= 0.85 || (localTotal >= 50 && localRatio >= 0.6))) {
+          result = localResult;
+        } else {
+          try {
+            result = await aiScanQuizFile(file, localResult);
+          } catch (aiErr) {
+            console.warn('AI scan fallback to local parser:', aiErr);
+            if (localResult && localTotal > 0) {
+              result = localResult;
+            } else {
+              throw aiErr;
+            }
+          }
         }
       } else {
         result = await window.parseQuizFile(file);
@@ -335,7 +355,7 @@
       .trim();
   }
 
-  async function aiScanQuizFile(file) {
+  async function aiScanQuizFile(file, preParsedLocal = null) {
     const scanKey = BUILTIN_SCAN_KEY;
     if (!scanKey) {
       throw new Error('Thiếu API Key quét file.');
@@ -354,12 +374,14 @@
 
     setProg(`⏳ Đang đọc định dạng, màu sắc & trích xuất văn bản từ "${file.name}"...`);
 
-    // 1. Run local parser first to capture exact Word/PDF colors, highlights, bold, auto-numbering, and answer key tables
-    let localResult = null;
-    try {
-      localResult = await window.parseQuizFile(file);
-    } catch {
-      localResult = null;
+    // 1. Reuse or run local parser first to capture exact Word/PDF colors, highlights, bold, auto-numbering, and answer key tables
+    let localResult = preParsedLocal;
+    if (!localResult) {
+      try {
+        localResult = await window.parseQuizFile(file);
+      } catch {
+        localResult = null;
+      }
     }
 
     const localAnswerBySig = new Map();
@@ -407,9 +429,9 @@
 }
 
 QUY TẮC NHẬN DIỆN ĐÁP ÁN ĐÚNG (BẮT BUỘC TUÂN THỦ):
-1. Trong văn bản dưới đây, các phương án được tác giả đánh dấu trong file Word/PDF sẽ có nhãn [TÔ NỀN], [CHỮ MÀU], [GẠCH CHÂN], [IN ĐẬM], dấu * ở đầu, dòng "Đáp án:", hoặc nằm trong "BẢNG ĐÁP ÁN TỪ FILE".
-   - Nếu trong 1 câu có DUY NHẤT 1 phương án mang nhãn [TÔ NỀN] / [CHỮ MÀU] / [GẠCH CHÂN] / [IN ĐẬM] (hoặc khớp BẢNG ĐÁP ÁN / dấu *), thì BẮT BUỘC chọn phương án đó làm correctIndex!
-   - Xóa sạch các nhãn [TÔ NỀN], [CHỮ MÀU], [GẠCH CHÂN], [IN ĐẬM] khỏi nội dung trong mảng "options".
+1. Trong văn bản dưới đây, các phương án được tác giả đánh dấu trong file Word/PDF sẽ có nhãn "Đáp án đúng" (ở cuối hoặc ngay dòng dưới phương án), [TÔ NỀN], [CHỮ MÀU], [GẠCH CHÂN], [IN ĐẬM], dấu * ở đầu, dòng "Đáp án:", hoặc nằm trong "BẢNG ĐÁP ÁN TỪ FILE".
+   - Nếu trong 1 câu có DUY NHẤT 1 phương án mang nhãn "Đáp án đúng" / [TÔ NỀN] / [CHỮ MÀU] / [GẠCH CHÂN] / [IN ĐẬM] (hoặc khớp BẢNG ĐÁP ÁN / dấu *), thì BẮT BUỘC chọn phương án đó làm correctIndex!
+   - Xóa sạch nhãn "Đáp án đúng" và các nhãn [TÔ NỀN], [CHỮ MÀU], [GẠCH CHÂN], [IN ĐẬM] khỏi nội dung trong mảng "options".
 2. Nếu câu hỏi KHÔNG có bất kỳ đánh dấu hay bảng đáp án nào trong file:
    - Hãy dùng kiến thức chuyên môn chính xác nhất của bạn (Luật Việt Nam, Kinh tế chính trị, Triết học, Tiếng Anh, Khoa học, Tin học...) để TỰ XÁC ĐỊNH đáp án đúng và điền số nguyên correctIndex (0=A, 1=B, 2=C, 3=D). KHÔNG để correctIndex là null!
 3. Quy tắc nhận diện phần giải thích dưới mỗi câu:

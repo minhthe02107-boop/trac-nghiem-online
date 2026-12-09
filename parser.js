@@ -788,13 +788,13 @@
 
   function detectScenarioHeader(trimmed) {
     const patterns = [
-      /^(?:Tình\s+huống(?:\s+số)?\s*\d*)\s*[:.\-–]?\s*(.*)$/i,
-      /^(?:Bài\s+tập\s+tình\s+huống\s*\d*)\s*[:.\-–]?\s*(.*)$/i,
-      /^(?:Chủ\s+đề\s*\d*)\s*[:.\-–]\s*(.*)$/i,
+      /^(?:Tình\s+huống(?:\s+số)?\s*\d*(?:\.\d+)*)\s*[:.\-–]?\s*(.*)$/i,
+      /^(?:Bài\s+tập\s+tình\s+huống\s*\d*(?:\.\d+)*)\s*[:.\-–]?\s*(.*)$/i,
+      /^(?:Chủ\s+đề\s*\d*(?:\.\d+)*)\s*[:.\-–]\s*(.*)$/i,
       /^(?:Đọc\s+(?:kỹ\s+)?(?:tình\s+huống|đoạn\s+văn|đoạn\s+trích|thông\s+tin|dữ\s+kiện|bài\s+đọc)\s+sau.*)$/i,
       /^(?:Dựa\s+vào|Sử\s+dụng)\s+(?:tình\s+huống|thông\s+tin|dữ\s+kiện|đoạn\s+văn|đoạn\s+trích|bảng|biểu\s+đồ)\s+sau.*$/i,
-      /^(?:Đoạn\s+văn|Đoạn\s+trích|Bài\s+đọc)\s*\d*\s*[:.\-–]\s*(.*)$/i,
-      /^(?:Passage|Case\s+study|Scenario)\s*\d*\s*[:.\-–]?\s*(.*)$/i,
+      /^(?:Đoạn\s+văn|Đoạn\s+trích|Bài\s+đọc)\s*\d*(?:\.\d+)*\s*[:.\-–]\s*(.*)$/i,
+      /^(?:Passage|Case\s+study|Scenario)\s*\d*(?:\.\d+)*\s*[:.\-–]?\s*(.*)$/i,
       /^(?:Read\s+the\s+following\s+(?:passage|text|scenario|case).*)$/i,
     ];
     for (const re of patterns) {
@@ -840,6 +840,11 @@
       const trimmed = rawLine.trim();
       if (!trimmed) continue;
 
+      // Skip running PDF page headers/footers like "Thư viện ... Trang 2 / 106"
+      if (/(?:^|\s)Trang\s+\d+\s*\/\s*\d+\s*$/i.test(trimmed) || /^Page\s+\d+\s*(?:of|\/)\s*\d+\s*$/i.test(trimmed)) {
+        continue;
+      }
+
       if (/^(?:BẢNG\s+ĐÁP\s+ÁN|ĐÁP\s+ÁN(?:\s+CHI\s+TIẾT|\s+THAM\s+KHẢO)?|ANSWER\s+KEY|KEY)\s*[:.]?$/i.test(trimmed)) {
         flushQuestion();
         activeScenario = null;
@@ -858,6 +863,17 @@
         flushQuestion();
         activeScenario = null;
         collectingScenario = false;
+        continue;
+      }
+
+      // Standalone badge line right after an option (e.g. "Đáp án đúng", "✓ Đúng", "Correct answer")
+      if (
+        currentQuestion &&
+        currentQuestion.options.length >= 1 &&
+        !inExplanation &&
+        /^(?:[✓✔•\-–]\s*)?[\[(]?\s*(?:đáp\s*án\s*đúng|correct\s*answer)\s*[\])]?$/i.test(trimmed)
+      ) {
+        currentQuestion.options[currentQuestion.options.length - 1].hasInlineCorrectTag = true;
         continue;
       }
 
@@ -937,9 +953,13 @@
             };
           }
         }
+        let cleanedQText = (qMatch[2] || '')
+          .replace(/^(?:Mã\s+[A-Za-z0-9._-]+\s*)?(?:Nhận\s+biết|Thông\s+hiểu|Vận\s+dụng(?:\s+cao)?)\s*/i, '')
+          .replace(/^Mã\s+[A-Za-z0-9._-]+\s*$/i, '')
+          .trim();
         currentQuestion = {
           number: qNum,
-          text: (qMatch[2] || '').trim(),
+          text: cleanedQText,
           options: [],
           explicitAnswer: null,
           explanation: '',
@@ -978,6 +998,9 @@
           currentQuestion.text = currentQuestion.text ? `${currentQuestion.text}\n${trimmed}` : trimmed;
         } else {
           const lastOpt = currentQuestion.options[currentQuestion.options.length - 1];
+          if (/(?:^|\s)[\[(✓✔•]?\s*(?:đáp\s*án\s*đúng|correct\s*answer)\s*[\])]?\s*$/i.test(trimmed)) {
+            lastOpt.hasInlineCorrectTag = true;
+          }
           lastOpt.text = `${lastOpt.text} ${trimmed}`.trim();
         }
       }
@@ -1088,7 +1111,8 @@
         cur.hasStar ||
         cur.hasCheck ||
         /^\*\s*/.test(text) ||
-        /\((?:đúng|correct|đáp án)\)\s*$/i.test(text) ||
+        /\((?:đúng|correct|đáp\s*án(?:\s*đúng)?)\)\s*$/i.test(text) ||
+        /(?:^|\s)[\[(✓✔•]?\s*(?:đáp\s*án\s*đúng|correct\s*answer)\s*[\])]?\s*$/i.test(text) ||
         /[✓✔]\s*$/.test(text);
 
       results.push({
@@ -1105,7 +1129,8 @@
   function cleanOptionText(text) {
     return String(text || '')
       .replace(/^\*\s*/, '')
-      .replace(/\s*\((?:đúng|correct|đáp án)\)\s*$/i, '')
+      .replace(/\s*\((?:đúng|correct|đáp\s*án(?:\s*đúng)?)\)\s*$/i, '')
+      .replace(/\s*[\[(✓✔•]?\s*(?:đáp\s*án\s*đúng|correct\s*answer)\s*[\])]?\s*$/i, '')
       .replace(/\s*[✓✔]\s*$/, '')
       .trim();
   }
@@ -1121,7 +1146,7 @@
   function resolveCorrectAnswer(q, idx, answerKeyMap) {
     const tagIdx = q.options.findIndex((o) => o.hasInlineCorrectTag);
     if (tagIdx !== -1) {
-      return { answerIndex: tagIdx, detectionMethod: 'Ký hiệu (* / [x])' };
+      return { answerIndex: tagIdx, detectionMethod: 'Nhãn "Đáp án đúng" / ký hiệu' };
     }
 
     if (q.explicitAnswer) {
