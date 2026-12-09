@@ -29,33 +29,60 @@
   <main class="container main-content">
     <!-- VIEW 1: SETUP / UPLOAD -->
     <section id="view-setup" class="view active">
-      <!-- RESUME / HISTORY CARD -->
-      <div id="history-card" class="config-card hidden">
-        <div class="section-head">
-          <div>
-            <h2>🕒 Lịch sử &amp; Bài đang làm dở</h2>
-            <p class="muted small">Thoát ra vào lại vẫn giữ nguyên tiến độ các câu đã làm.</p>
-          </div>
-          <button type="button" id="btn-refresh-history" class="btn btn-ghost btn-sm">↻ Làm mới</button>
-        </div>
-        <div id="history-list" class="shared-list"></div>
-      </div>
-
-      <!-- SHARED QUIZZES FROM COMMUNITY / ADMIN -->
-      <div id="shared-quizzes-card" class="config-card">
-        <div class="section-head">
-          <div>
-            <h2>📚 Kho bài trắc nghiệm đã đăng</h2>
-            <p class="muted small">Mọi người đều có thể vào xem và chọn số câu để làm ngay.</p>
-          </div>
-          <button type="button" id="btn-refresh-shared" class="btn btn-outline btn-sm">↻ Tải lại danh sách</button>
-        </div>
-        <div id="shared-quizzes-list" class="shared-list">
-          <div class="muted small">Đang tải danh sách bài trắc nghiệm...</div>
+      <!-- AUTH GATE (shown when not logged in) -->
+      <div id="auth-gate-card" class="hero-card" style="text-align:center; padding: 40px 24px;">
+        <div style="font-size: 42px; margin-bottom: 10px;">🔐</div>
+        <h1>Đăng nhập để sử dụng Trắc Nghiệm Linh Hoạt</h1>
+        <p class="muted" style="max-width: 540px; margin: 0 auto 22px;">
+          Chỉ tài khoản đã đăng nhập hoặc đăng ký mới có thể tải file đề lên, làm bài trắc nghiệm, và lưu riêng lịch sử tải file cũng như tiến độ làm bài của mình.
+        </p>
+        <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+          <button type="button" id="btn-gate-login" class="btn btn-primary btn-lg">Đăng nhập</button>
+          <button type="button" id="btn-gate-register" class="btn btn-outline btn-lg">Đăng ký tài khoản mới</button>
         </div>
       </div>
 
-      <div class="hero-card">
+      <!-- AUTHENTICATED WORKSPACE (hidden until logged in) -->
+      <div id="authenticated-workspace" class="hidden">
+        <!-- RESUME / HISTORY CARD -->
+        <div id="history-card" class="config-card hidden">
+          <div class="section-head">
+            <div>
+              <h2>🕒 Lịch sử &amp; Bài đang làm dở</h2>
+              <p class="muted small">Lịch sử làm bài riêng của tài khoản đang đăng nhập — thoát ra vào lại làm tiếp ngay.</p>
+            </div>
+            <button type="button" id="btn-refresh-history" class="btn btn-ghost btn-sm">↻ Làm mới</button>
+          </div>
+          <div id="history-list" class="shared-list"></div>
+        </div>
+
+        <!-- USER UPLOADED FILES HISTORY -->
+        <div id="uploads-history-card" class="config-card hidden">
+          <div class="section-head">
+            <div>
+              <h2>📁 File bạn đã tải lên</h2>
+              <p class="muted small">Các file đề trắc nghiệm đã lưu riêng cho tài khoản của bạn.</p>
+            </div>
+            <button type="button" id="btn-refresh-uploads" class="btn btn-ghost btn-sm">↻ Làm mới</button>
+          </div>
+          <div id="uploads-history-list" class="shared-list"></div>
+        </div>
+
+        <!-- SHARED QUIZZES FROM COMMUNITY / ADMIN -->
+        <div id="shared-quizzes-card" class="config-card">
+          <div class="section-head">
+            <div>
+              <h2>📚 Kho bài trắc nghiệm đã đăng</h2>
+              <p class="muted small">Các bài được Admin / thành viên đã duyệt chia sẻ cho mọi người cùng làm.</p>
+            </div>
+            <button type="button" id="btn-refresh-shared" class="btn btn-outline btn-sm">↻ Tải lại danh sách</button>
+          </div>
+          <div id="shared-quizzes-list" class="shared-list">
+            <div class="muted small">Đang tải danh sách bài trắc nghiệm...</div>
+          </div>
+        </div>
+
+        <div class="hero-card">
         <h1>Đưa file trắc nghiệm lên &amp; bắt đầu ngay</h1>
         <p class="muted">
           Hỗ trợ <strong>.docx</strong> (tự nhận biết đáp án tô màu, highlight, gạch chân, in đậm, hoặc bảng đáp án),
@@ -162,6 +189,7 @@ D. Hải Phòng</pre>
           </div>
         </div>
       </details>
+      </div>
     </section>
 
     <!-- VIEW 2: QUIZ TAKING -->

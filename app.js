@@ -145,6 +145,7 @@
   const state = {
     currentUser: null,
     sharedQuizzes: [],
+    userUploads: [],
     historyAttempts: [],
     bank: [],
     meta: null,
@@ -227,6 +228,10 @@
   }
 
   async function handleFile(file) {
+    if (!state.currentUser) {
+      openAuthModal('login', 'Vui lòng đăng nhập hoặc đăng ký để tải file lên.');
+      return;
+    }
     const errBox = $('parse-error');
     errBox.classList.add('hidden');
     errBox.textContent = '';
@@ -234,6 +239,16 @@
     try {
       const result = await window.parseQuizFile(file);
       loadBank(result.questions, result.meta);
+      if (window.QuizDB) {
+        window.QuizDB.saveUserUpload({
+          username: state.currentUser.username,
+          file_name: result.meta.fileName,
+          source_type: result.meta.sourceType,
+          questions: result.questions,
+        })
+          .then(() => loadUserUploads())
+          .catch(() => {});
+      }
     } catch (err) {
       errBox.textContent = err.message || 'Không thể đọc file này.';
       errBox.classList.remove('hidden');
@@ -360,6 +375,10 @@
   }
 
   function beginSession(questions, info = {}) {
+    if (!state.currentUser) {
+      openAuthModal('login', 'Vui lòng đăng nhập để làm bài trắc nghiệm.');
+      return;
+    }
     state.attemptId = info.attemptId || genUuid();
     state.quizId = info.quizId || null;
     state.sessionTitle = info.title || 'Bài trắc nghiệm';
@@ -960,7 +979,7 @@
   }
 
   function saveProgress() {
-    if (!state.attemptId || !state.sessionQuestions.length) return;
+    if (!state.currentUser || !state.attemptId || !state.sessionQuestions.length) return;
     let answered = 0;
     let correct = 0;
     state.sessionQuestions.forEach((q, i) => {
@@ -972,7 +991,7 @@
 
     const record = {
       id: state.attemptId,
-      username: state.currentUser ? state.currentUser.username : 'guest',
+      username: state.currentUser.username,
       quiz_id: state.quizId || null,
       quiz_title: state.sessionTitle || 'Bài trắc nghiệm',
       session_questions: state.sessionQuestions,
@@ -987,7 +1006,6 @@
       updated_at: new Date().toISOString(),
     };
 
-    // Always save locally so guests & offline refreshes never lose progress
     const list = getLocalHistory();
     const idx = list.findIndex((item) => item.id === record.id);
     if (idx >= 0) {
@@ -997,34 +1015,105 @@
     }
     setLocalHistory(list);
 
-    // Sync to Supabase if logged in
-    if (state.currentUser && window.QuizDB) {
+    if (window.QuizDB) {
       window.QuizDB.upsertAttempt(record).catch(() => {});
     }
   }
 
   async function loadHistory() {
-    let items = getLocalHistory();
-    if (state.currentUser && window.QuizDB) {
+    if (!state.currentUser) {
+      state.historyAttempts = [];
+      renderHistoryList();
+      return;
+    }
+    const uname = state.currentUser.username;
+    let items = getLocalHistory().filter((l) => l.username === uname);
+    if (window.QuizDB) {
       try {
-        const remote = await window.QuizDB.listAttempts(state.currentUser.username);
+        const remote = await window.QuizDB.listAttempts(uname);
         const byId = new Map();
         for (const r of remote) byId.set(r.id, r);
         for (const l of items) {
-          if (l.username === state.currentUser.username || l.username === 'guest') {
-            const existing = byId.get(l.id);
-            if (!existing || new Date(l.updated_at) > new Date(existing.updated_at)) {
-              byId.set(l.id, l);
-            }
+          const existing = byId.get(l.id);
+          if (!existing || new Date(l.updated_at) > new Date(existing.updated_at)) {
+            byId.set(l.id, l);
           }
         }
         items = Array.from(byId.values()).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
       } catch {
-        // fallback to local history
+        // fallback to local history for this user
       }
     }
     state.historyAttempts = items;
     renderHistoryList();
+  }
+
+  async function loadUserUploads() {
+    const card = $('uploads-history-card');
+    const listEl = $('uploads-history-list');
+    if (!state.currentUser || !window.QuizDB) {
+      state.userUploads = [];
+      card.classList.add('hidden');
+      return;
+    }
+    try {
+      const uploads = await window.QuizDB.listUserUploads(state.currentUser.username);
+      state.userUploads = uploads || [];
+      renderUserUploads();
+    } catch {
+      card.classList.add('hidden');
+    }
+  }
+
+  function renderUserUploads() {
+    const card = $('uploads-history-card');
+    const listEl = $('uploads-history-list');
+    if (!state.userUploads.length) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+    listEl.innerHTML = '';
+
+    state.userUploads.forEach((up) => {
+      const row = document.createElement('div');
+      row.className = 'shared-item';
+      const dateStr = new Date(up.created_at).toLocaleString('vi-VN');
+      row.innerHTML = `
+        <div>
+          <div class="shared-item-title">${escapeHtml(up.file_name)}</div>
+          <div class="shared-item-meta">
+            <span>📝 ${up.question_count} câu</span>
+            <span>📄 ${(up.source_type || 'FILE').toUpperCase()}</span>
+            <span>📅 ${dateStr}</span>
+          </div>
+        </div>
+        <div class="shared-item-actions">
+          <button type="button" class="btn btn-primary btn-sm btn-use-upload">Chọn câu &amp; Làm →</button>
+          <button type="button" class="btn btn-ghost btn-sm btn-del-upload">✕</button>
+        </div>
+      `;
+
+      row.querySelector('.btn-use-upload').addEventListener('click', () => {
+        const cloned = (up.questions || []).map((q) => ({ ...q, options: [...(q.options || [])] }));
+        loadBank(cloned, {
+          title: up.file_name.replace(/\.[^.]+$/, ''),
+          fileName: up.file_name,
+          sourceType: up.source_type || 'file',
+          total: cloned.length,
+          detectedCount: cloned.filter((q) => q.correctIndex !== null).length,
+          missingCount: cloned.filter((q) => q.correctIndex === null).length,
+        });
+        $('config-panel').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+
+      row.querySelector('.btn-del-upload').addEventListener('click', async () => {
+        await window.QuizDB.deleteUserUpload(up.id);
+        loadUserUploads();
+      });
+
+      listEl.appendChild(row);
+    });
   }
 
   function renderHistoryList() {
@@ -1210,12 +1299,29 @@
     logoutBtn.textContent = 'Đăng xuất';
     logoutBtn.addEventListener('click', () => {
       state.currentUser = null;
+      state.bank = [];
+      state.meta = null;
+      $('config-panel').classList.add('hidden');
       localStorage.removeItem(LS_USER_KEY);
       renderTopbar();
-      renderSharedQuizzes();
-      loadHistory();
+      updateAuthGate();
+      showView('view-setup');
     });
     actions.appendChild(logoutBtn);
+  }
+
+  function updateAuthGate() {
+    const loggedIn = Boolean(state.currentUser);
+    $('auth-gate-card').classList.toggle('hidden', loggedIn);
+    $('authenticated-workspace').classList.toggle('hidden', !loggedIn);
+    if (loggedIn) {
+      loadSharedQuizzes();
+      loadUserUploads();
+      loadHistory();
+    } else {
+      state.userUploads = [];
+      state.historyAttempts = [];
+    }
   }
 
   function openAuthModal(mode = 'login', notice = '') {
@@ -1304,11 +1410,13 @@
     }
 
     renderTopbar();
-    loadSharedQuizzes();
-    loadHistory();
+    updateAuthGate();
 
+    $('btn-gate-login').addEventListener('click', () => openAuthModal('login'));
+    $('btn-gate-register').addEventListener('click', () => openAuthModal('register'));
     $('btn-refresh-shared').addEventListener('click', loadSharedQuizzes);
     $('btn-refresh-history').addEventListener('click', loadHistory);
+    $('btn-refresh-uploads').addEventListener('click', loadUserUploads);
 
     // Auth modal handlers
     $('tab-login').addEventListener('click', () => openAuthModal('login'));
@@ -1331,8 +1439,7 @@
           localStorage.setItem(LS_USER_KEY, JSON.stringify(user));
           closeAuth();
           renderTopbar();
-          renderSharedQuizzes();
-          loadHistory();
+          updateAuthGate();
         } else {
           await window.QuizDB.registerUser(username, password);
           msg.textContent = 'Đăng ký thành công! Tài khoản đang chờ Admin (hizruka) duyệt để được đăng bài. Bạn có thể đăng nhập ngay để làm bài và lưu lịch sử.';

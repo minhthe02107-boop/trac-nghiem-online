@@ -153,5 +153,32 @@
         method: 'DELETE',
       });
     },
+
+    async listUserUploads(username) {
+      return request(
+        `user_uploads?username=eq.${encodeURIComponent(username)}&select=id,username,file_name,source_type,question_count,questions,created_at&order=created_at.desc&limit=30`
+      );
+    },
+
+    async saveUserUpload({ username, file_name, source_type, questions }) {
+      const rows = await request('user_uploads', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({
+          username,
+          file_name,
+          source_type: source_type || 'file',
+          question_count: questions.length,
+          questions,
+        }),
+      });
+      return rows && rows[0] ? rows[0] : null;
+    },
+
+    async deleteUserUpload(uploadId) {
+      return request(`user_uploads?id=eq.${encodeURIComponent(uploadId)}`, {
+        method: 'DELETE',
+      });
+    },
   };
 })();
