@@ -42,10 +42,14 @@
   window.QuizDB = {
     sha256,
 
-    async registerUser(username, password) {
+    async registerUser(username, password, displayName) {
       const cleanUser = username.trim().toLowerCase();
-      if (!cleanUser || cleanUser.length < 3) {
-        throw new Error('Tên tài khoản phải có ít nhất 3 ký tự.');
+      if (!/^[a-z0-9_.-]{3,30}$/.test(cleanUser)) {
+        throw new Error('Tên tài khoản đăng nhập phải viết liền không dấu, không khoảng trắng (3–30 ký tự: a-z, 0-9, _, -, .).');
+      }
+      const cleanDisplay = (displayName || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+      if (!cleanDisplay || cleanDisplay.length < 2) {
+        throw new Error('Vui lòng nhập tên hiển thị (ít nhất 2 ký tự).');
       }
       if (!password || password.length < 4) {
         throw new Error('Mật khẩu phải có ít nhất 4 ký tự.');
@@ -60,6 +64,7 @@
         headers: { Prefer: 'return=representation' },
         body: JSON.stringify({
           username: cleanUser,
+          display_name: cleanDisplay,
           password_hash,
           role: 'user',
           status: 'pending',
@@ -70,9 +75,12 @@
 
     async loginUser(username, password) {
       const cleanUser = username.trim().toLowerCase();
+      if (!/^[a-z0-9_.-]{3,30}$/.test(cleanUser)) {
+        throw new Error('Tên tài khoản đăng nhập không hợp lệ (chỉ gồm chữ thường không dấu, số, _, -, .).');
+      }
       const password_hash = await sha256(password);
       const rows = await request(
-        `app_users?username=eq.${encodeURIComponent(cleanUser)}&select=id,username,password_hash,role,status,created_at`
+        `app_users?username=eq.${encodeURIComponent(cleanUser)}&select=id,username,display_name,password_hash,role,status,created_at`
       );
       if (!rows || rows.length === 0) {
         throw new Error('Tài khoản không tồn tại.');
@@ -87,13 +95,13 @@
 
     async getUserByUsername(username) {
       const rows = await request(
-        `app_users?username=eq.${encodeURIComponent(username)}&select=id,username,role,status,created_at`
+        `app_users?username=eq.${encodeURIComponent(username)}&select=id,username,display_name,role,status,created_at`
       );
       return rows && rows[0] ? rows[0] : null;
     },
 
     async listUsers() {
-      return request('app_users?select=id,username,role,status,created_at&order=created_at.desc');
+      return request('app_users?select=id,username,display_name,role,status,created_at&order=created_at.desc');
     },
 
     async updateUserStatus(userId, status) {

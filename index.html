@@ -357,9 +357,14 @@ D. Hải Phòng</pre>
           <button type="button" class="tab-btn" id="tab-register">Đăng ký</button>
         </div>
         <form id="auth-form" class="auth-form">
+          <div id="auth-display-name-group" class="hidden">
+            <label class="config-label" for="auth-display-name">Tên hiển thị (hỗ trợ tiếng Việt)</label>
+            <input type="text" id="auth-display-name" class="text-input" placeholder="Ví dụ: Nguyễn Văn Minh" />
+          </div>
           <div>
-            <label class="config-label" for="auth-username">Tên tài khoản</label>
-            <input type="text" id="auth-username" class="text-input" placeholder="Ví dụ: minh123" required minlength="3" />
+            <label class="config-label" for="auth-username">Tài khoản đăng nhập</label>
+            <input type="text" id="auth-username" class="text-input" placeholder="Viết liền không dấu, VD: minh123" required minlength="3" />
+            <div class="muted small" style="margin-top:4px;">Chỉ dùng chữ thường không dấu, số, <code>_</code>, <code>-</code>, <code>.</code> (không khoảng trắng).</div>
           </div>
           <div>
             <label class="config-label" for="auth-password">Mật khẩu</label>

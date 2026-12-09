@@ -1291,9 +1291,10 @@
             ? '<span class="badge badge-danger">Từ chối</span>'
             : '<span class="badge badge-warning">Chờ duyệt</span>';
 
+    const displayLabel = u.display_name && u.display_name !== u.username ? `${u.display_name} (@${u.username})` : u.username;
     const pill = document.createElement('div');
     pill.className = 'user-pill';
-    pill.innerHTML = `👤 ${escapeHtml(u.username)} ${statusBadge}`;
+    pill.innerHTML = `👤 ${escapeHtml(displayLabel)} ${statusBadge}`;
     actions.appendChild(pill);
 
     const libBtn = document.createElement('button');
@@ -1350,6 +1351,8 @@
     authMode = mode;
     $('tab-login').classList.toggle('active', mode === 'login');
     $('tab-register').classList.toggle('active', mode === 'register');
+    $('auth-display-name-group').classList.toggle('hidden', mode !== 'register');
+    $('auth-display-name').required = mode === 'register';
     $('btn-auth-submit').textContent = mode === 'login' ? 'Đăng nhập' : 'Đăng ký tài khoản';
     const msg = $('auth-msg');
     if (notice) {
@@ -1385,9 +1388,12 @@
               ? '<span class="badge badge-danger">Đã từ chối</span>'
               : '<span class="badge badge-warning">Chờ duyệt</span>';
 
+        const displayTitle = u.display_name && u.display_name !== u.username
+          ? `<strong>${escapeHtml(u.display_name)}</strong> <span class="muted small">(@${escapeHtml(u.username)})</span>`
+          : `<strong>${escapeHtml(u.username)}</strong>`;
         row.innerHTML = `
           <div>
-            <strong>${escapeHtml(u.username)}</strong> ${stBadge}
+            ${displayTitle} ${stBadge}
             <div class="muted small">Đăng ký: ${new Date(u.created_at).toLocaleString('vi-VN')}</div>
           </div>
           <div class="shared-item-actions">
@@ -1469,8 +1475,9 @@
           renderTopbar();
           updateAuthGate();
         } else {
-          await window.QuizDB.registerUser(username, password);
-          msg.textContent = 'Đăng ký thành công! Tài khoản đang chờ Admin (hizruka) duyệt để được đăng bài. Bạn có thể đăng nhập ngay để làm bài và lưu lịch sử.';
+          const displayName = $('auth-display-name').value;
+          await window.QuizDB.registerUser(username, password, displayName);
+          msg.textContent = 'Đăng ký thành công! Tài khoản đang chờ Admin (hizruka) duyệt để được đăng bài. Bạn có thể chuyển sang tab Đăng nhập ngay để làm bài và lưu lịch sử.';
           msg.className = 'alert alert-success';
           msg.classList.remove('hidden');
         }
