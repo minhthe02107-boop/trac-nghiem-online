@@ -71,6 +71,72 @@
     const parser = new DOMParser();
     const xml = parser.parseFromString(xmlText, 'application/xml');
 
+    // Parse word/numbering.xml to support Word auto-numbered lists (1., 2. / A., B., C., D.)
+    const numFormatMap = new Map(); // numId -> Map(ilvl -> numFmt)
+    const numFile = zip.file('word/numbering.xml');
+    if (numFile) {
+      try {
+        const numXmlText = await numFile.async('string');
+        const numXml = parser.parseFromString(numXmlText, 'application/xml');
+        const abstractMap = new Map();
+        for (const abs of Array.from(numXml.getElementsByTagName('w:abstractNum'))) {
+          const absId = abs.getAttribute('w:abstractNumId');
+          const lvlMap = new Map();
+          for (const lvl of Array.from(abs.getElementsByTagName('w:lvl'))) {
+            const ilvl = lvl.getAttribute('w:ilvl') || '0';
+            const fmtNode = lvl.getElementsByTagName('w:numFmt')[0];
+            const fmt = fmtNode ? fmtNode.getAttribute('w:val') : 'decimal';
+            lvlMap.set(ilvl, fmt);
+          }
+          abstractMap.set(absId, lvlMap);
+        }
+        for (const num of Array.from(numXml.getElementsByTagName('w:num'))) {
+          const numId = num.getAttribute('w:numId');
+          const absRef = num.getElementsByTagName('w:abstractNumId')[0];
+          const absId = absRef ? absRef.getAttribute('w:val') : null;
+          if (absId && abstractMap.has(absId)) {
+            numFormatMap.set(numId, abstractMap.get(absId));
+          }
+        }
+      } catch {
+        // ignore numbering parse errors
+      }
+    }
+    const listCounters = new Map(); // `${numId}:${ilvl}` -> count
+
+    const getAutoPrefix = (pNode) => {
+      const pPr = pNode.getElementsByTagName('w:pPr')[0];
+      if (!pPr) return '';
+      const numPr = pPr.getElementsByTagName('w:numPr')[0];
+      if (!numPr) return '';
+      const numIdNode = numPr.getElementsByTagName('w:numId')[0];
+      const ilvlNode = numPr.getElementsByTagName('w:ilvl')[0];
+      const numId = numIdNode ? numIdNode.getAttribute('w:val') : null;
+      const ilvl = ilvlNode ? ilvlNode.getAttribute('w:val') : '0';
+      if (!numId || numId === '0') return '';
+
+      const key = `${numId}:${ilvl}`;
+      const nextCount = (listCounters.get(key) || 0) + 1;
+      listCounters.set(key, nextCount);
+
+      // Reset deeper levels when a shallower level increments
+      for (const k of listCounters.keys()) {
+        if (k.startsWith(`${numId}:`) && Number(k.split(':')[1]) > Number(ilvl)) {
+          listCounters.set(k, 0);
+        }
+      }
+
+      const fmt = numFormatMap.get(numId)?.get(ilvl) || (ilvl === '0' ? 'decimal' : 'upperLetter');
+      if (fmt === 'upperLetter' || fmt === 'lowerLetter') {
+        const letter = LETTERS[(nextCount - 1) % LETTERS.length] || 'A';
+        return `${letter}. `;
+      }
+      if (fmt === 'decimal') {
+        return `${nextCount}. `;
+      }
+      return '';
+    };
+
     const body = xml.getElementsByTagName('w:body')[0] || xml.documentElement;
     const items = [];
     const tableAnswers = new Map();
@@ -80,6 +146,23 @@
         if (node.nodeName === 'w:p') {
           const parsedRuns = extractParagraphRuns(node);
           if (parsedRuns.fullText.trim()) {
+            const prefix = getAutoPrefix(node);
+            if (prefix && !/^(?:Câu\s*\d+|Question\s*\d+|\d+\s*[.)]|[A-Ha-h]\s*[.)\]:])/i.test(parsedRuns.fullText.trim())) {
+              parsedRuns.fullText = prefix + parsedRuns.fullText;
+              parsedRuns.runs.forEach((r) => {
+                r.start += prefix.length;
+                r.end += prefix.length;
+              });
+              parsedRuns.runs.unshift({
+                text: prefix,
+                start: 0,
+                end: prefix.length,
+                bold: false,
+                underline: false,
+                color: null,
+                highlight: null,
+              });
+            }
             items.push(parsedRuns);
           }
         } else if (node.nodeName === 'w:sdt') {
