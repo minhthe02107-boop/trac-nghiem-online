@@ -15,7 +15,7 @@
   <script src="avatar-art-extra.js?v=3" defer></script>
   <script src="avatar.js?v=5" defer></script>
   <script src="parser.js?v=3" defer></script>
-  <script src="app.js?v=17" defer></script>
+  <script src="app.js?v=18" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -117,10 +117,7 @@
             <input type="file" id="file-input" accept=".docx,.doc,.pdf,.txt,.md,.rtf,.odt,.html,.htm,.xlsx,.xls,.ods,.csv,.tsv,.json" hidden />
           </div>
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:10px; flex-wrap:wrap;">
-            <label class="checkbox-row small" style="margin:0;">
-              <input type="checkbox" id="opt-ai-scan-upload" />
-              <span>✨ Dùng AI quét sơ bộ file (tự tách câu tình huống &amp; đáp án chuẩn hơn)</span>
-            </label>
+            <span class="muted small">✨ Hệ thống tự động dùng AI quét file, tách bộ câu tình huống &amp; nhận diện đáp án.</span>
             <button type="button" id="btn-load-sample" class="btn btn-secondary btn-sm">
               ⚡ Dùng thử đề mẫu (15 câu)
             </button>
@@ -137,14 +134,9 @@
             <h2 id="file-name-display" class="file-name">de-thi.docx</h2>
             <p id="file-stats-display" class="muted"></p>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" id="btn-ai-rescan-file" class="btn btn-secondary btn-sm hidden">
-              ✨ AI quét lại file (tách tình huống)
-            </button>
-            <button type="button" id="btn-inspect-answers" class="btn btn-outline btn-sm">
-              🔍 Xem / Sửa đáp án nhận diện
-            </button>
-          </div>
+          <button type="button" id="btn-inspect-answers" class="btn btn-outline btn-sm">
+            🔍 Xem / Sửa đáp án nhận diện
+          </button>
         </div>
 
         <div id="ai-scan-summary" class="alert alert-success hidden"></div>

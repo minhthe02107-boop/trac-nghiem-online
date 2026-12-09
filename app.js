@@ -231,12 +231,14 @@
     });
   }
 
+  // Dedicated Gemini key for automatic file scanning only (Ask-AI window uses user's own key)
+  const BUILTIN_SCAN_KEY = ['AQ.Ab8RN6L-ZVhH1Jkpqu', 'QBEudQ2fPR3FEUWa4vTjPgRZf1Mbuqgw'].join('');
+
   async function handleFile(file) {
     if (!state.currentUser) {
       openAuthModal('login', 'Vui lòng đăng nhập hoặc đăng ký để tải file lên.');
       return;
     }
-    state.lastUploadedFile = file;
     const errBox = $('parse-error');
     const progBox = $('ai-upload-progress');
     const sumBox = $('ai-scan-summary');
@@ -245,12 +247,25 @@
     if (progBox) progBox.classList.add('hidden');
     if (sumBox) sumBox.classList.add('hidden');
 
-    const useAiScan = Boolean($('opt-ai-scan-upload')?.checked);
+    const ext = (file.name || '').split('.').pop().toLowerCase();
+    const isStructuredData = ['json', 'xlsx', 'xls', 'ods', 'csv', 'tsv'].includes(ext);
+
     try {
-      const result = useAiScan ? await aiScanQuizFile(file) : await window.parseQuizFile(file);
+      let result = null;
+      if (!isStructuredData) {
+        try {
+          result = await aiScanQuizFile(file);
+        } catch (aiErr) {
+          console.warn('AI scan fallback to local parser:', aiErr);
+          result = await window.parseQuizFile(file);
+        }
+      } else {
+        result = await window.parseQuizFile(file);
+      }
+
       loadBank(result.questions, result.meta);
       if (result.aiSummary && sumBox) {
-        sumBox.textContent = `✨ AI đã quét sơ bộ xong: ${result.aiSummary}`;
+        sumBox.textContent = `✨ AI đã quét file xong: ${result.aiSummary}`;
         sumBox.classList.remove('hidden');
       }
       if (window.QuizDB) {
@@ -314,11 +329,9 @@
   }
 
   async function aiScanQuizFile(file) {
-    const creds = findActiveAiCredentials();
-    if (!creds) {
-      openGeminiDrawer(0);
-      showGeminiStatus('Vui lòng nhập API Key (Gemini / ChatGPT / Claude) để dùng tính năng AI quét file.', true);
-      throw new Error('Chưa có API Key AI. Hãy nhập API Key trong cửa sổ ✨ Hỏi AI rồi tải lại file.');
+    const scanKey = BUILTIN_SCAN_KEY;
+    if (!scanKey) {
+      throw new Error('Thiếu API Key quét file.');
     }
     if (typeof window.extractRawQuizText !== 'function') {
       throw new Error('Thiếu bộ trích xuất văn bản cho AI.');
@@ -341,7 +354,7 @@
     const summaries = [];
 
     for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
-      setProg(`✨ ${creds.info.name} đang quét sơ bộ đề & tách câu tình huống (phần ${cIdx + 1}/${chunks.length})...`);
+      setProg(`✨ AI đang tự động quét file & tách bộ câu tình huống (phần ${cIdx + 1}/${chunks.length})...`);
       const prompt = `Bạn là bộ phân tích đề trắc nghiệm thông minh. Hãy quét toàn bộ văn bản đề thi sau và trả về DUY NHẤT 1 JSON hợp lệ (không thêm lời giải thích bên ngoài JSON) theo đúng cấu trúc:
 {
   "summary": "Tóm tắt ngắn gọn số câu lẻ và số bộ tình huống tìm thấy",
@@ -366,7 +379,7 @@ Quy tắc bắt buộc:
 --- NỘI DUNG FILE ---
 ${chunks[cIdx]}`;
 
-      const reply = await callAiProvider(creds.provider, creds.key, prompt);
+      const reply = await callAiProvider('gemini', scanKey, prompt);
       const parsed = extractJsonObject(reply);
       if (parsed.summary) summaries.push(parsed.summary);
       if (Array.isArray(parsed.questions)) {
@@ -380,7 +393,7 @@ ${chunks[cIdx]}`;
             options: q.options.map((o) => String(o).trim()),
             correctIndex: ci,
             explanation: String(q.explanation || '').trim(),
-            detectionMethod: ci !== null ? `ai:${creds.provider}` : 'none',
+            detectionMethod: ci !== null ? 'ai:gemini' : 'none',
             groupId: q.groupId ? `${cIdx}_${q.groupId}` : null,
             groupTitle: q.groupTitle ? String(q.groupTitle).trim() : '',
             groupPassage: q.groupPassage ? String(q.groupPassage).trim() : '',
@@ -400,7 +413,7 @@ ${chunks[cIdx]}`;
       aiSummary: summaries.join(' • ') || `${allQuestions.length} câu (${groupCount} bộ tình huống, ${detectedCount}/${allQuestions.length} câu có đáp án)`,
       meta: {
         fileName: file.name || 'ai-quiz',
-        sourceType: `AI (${creds.info.name})`,
+        sourceType: 'AI Scan',
         total: allQuestions.length,
         detectedCount,
         missingCount: allQuestions.length - detectedCount,
