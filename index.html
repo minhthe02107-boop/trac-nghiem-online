@@ -68,18 +68,15 @@
           <div id="uploads-history-list" class="shared-list"></div>
         </div>
 
-        <!-- SHARED QUIZZES FROM COMMUNITY / ADMIN -->
-        <div id="shared-quizzes-card" class="config-card">
-          <div class="section-head">
-            <div>
-              <h2>📚 Kho bài trắc nghiệm đã đăng</h2>
-              <p class="muted small">Các bài được Admin / thành viên đã duyệt chia sẻ cho mọi người cùng làm.</p>
-            </div>
-            <button type="button" id="btn-refresh-shared" class="btn btn-outline btn-sm">↻ Tải lại danh sách</button>
+        <!-- QUICK ACTION: OPEN QUIZ LIBRARY -->
+        <div class="config-card" style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; padding: 18px 24px;">
+          <div>
+            <h2 style="margin:0 0 4px; font-size:18px;">📚 Kho bài trắc nghiệm đã đăng</h2>
+            <p class="muted small" style="margin:0;">Xem danh sách các bài trắc nghiệm công khai do Admin và thành viên đã duyệt đăng.</p>
           </div>
-          <div id="shared-quizzes-list" class="shared-list">
-            <div class="muted small">Đang tải danh sách bài trắc nghiệm...</div>
-          </div>
+          <button type="button" id="btn-open-library" class="btn btn-primary">
+            📚 Mở Kho trắc nghiệm →
+          </button>
         </div>
 
         <div class="hero-card">
@@ -189,6 +186,28 @@ D. Hải Phòng</pre>
           </div>
         </div>
       </details>
+      </div>
+    </section>
+
+    <!-- VIEW 1B: QUIZ LIBRARY -->
+    <section id="view-library" class="view hidden">
+      <div class="config-card">
+        <div class="section-head">
+          <div>
+            <h2>📚 Kho bài trắc nghiệm đã đăng</h2>
+            <p class="muted small">Chọn một bài bên dưới để tùy chỉnh số câu và bắt đầu làm.</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btn-refresh-shared" class="btn btn-outline btn-sm">↻ Tải lại</button>
+            <button type="button" id="btn-back-from-library" class="btn btn-secondary btn-sm">← Quay lại trang chính</button>
+          </div>
+        </div>
+        <div style="margin-bottom: 14px;">
+          <input type="text" id="library-search-input" class="text-input" placeholder="🔍 Tìm kiếm tên bài trắc nghiệm hoặc người đăng..." />
+        </div>
+        <div id="shared-quizzes-list" class="shared-list">
+          <div class="muted small">Đang tải danh sách bài trắc nghiệm...</div>
+        </div>
       </div>
     </section>
 

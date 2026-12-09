@@ -75,42 +75,49 @@
     const items = [];
     const tableAnswers = new Map();
 
-    for (const node of Array.from(body.childNodes)) {
-      if (node.nodeName === 'w:p') {
-        const parsedRuns = extractParagraphRuns(node);
-        if (parsedRuns.fullText.trim()) {
-          items.push(parsedRuns);
-        }
-      } else if (node.nodeName === 'w:tbl') {
-        const rows = Array.from(node.getElementsByTagName('w:tr'));
-        const tableTexts = rows.map((tr) =>
-          Array.from(tr.getElementsByTagName('w:tc')).map((tc) =>
-            Array.from(tc.getElementsByTagName('w:p'))
-              .map((p) => extractParagraphRuns(p).fullText.trim())
-              .filter(Boolean)
-              .join(' ')
-              .trim()
-          )
-        );
-
-        const extractedFromTable = extractTableAnswerKey(tableTexts);
-        if (extractedFromTable.size > 0) {
-          for (const [k, v] of extractedFromTable.entries()) {
-            tableAnswers.set(k, v);
+    const walkBodyNodes = (container) => {
+      for (const node of Array.from(container.childNodes)) {
+        if (node.nodeName === 'w:p') {
+          const parsedRuns = extractParagraphRuns(node);
+          if (parsedRuns.fullText.trim()) {
+            items.push(parsedRuns);
           }
-        } else {
-          for (const row of tableTexts) {
-            const line = row.filter(Boolean).join('   ');
-            if (line.trim()) {
-              items.push({
-                fullText: line,
-                runs: [{ text: line, start: 0, end: line.length, bold: false, underline: false, color: null, highlight: null }],
-              });
+        } else if (node.nodeName === 'w:sdt') {
+          const sdtContent = node.getElementsByTagName('w:sdtContent')[0];
+          if (sdtContent) walkBodyNodes(sdtContent);
+        } else if (node.nodeName === 'w:tbl') {
+          const rows = Array.from(node.getElementsByTagName('w:tr'));
+          const tableTexts = rows.map((tr) =>
+            Array.from(tr.getElementsByTagName('w:tc')).map((tc) =>
+              Array.from(tc.getElementsByTagName('w:p'))
+                .map((p) => extractParagraphRuns(p).fullText.trim())
+                .filter(Boolean)
+                .join(' ')
+                .trim()
+            )
+          );
+
+          const extractedFromTable = extractTableAnswerKey(tableTexts);
+          if (extractedFromTable.size > 0) {
+            for (const [k, v] of extractedFromTable.entries()) {
+              tableAnswers.set(k, v);
+            }
+          } else {
+            for (const row of tableTexts) {
+              const line = row.filter(Boolean).join('   ');
+              if (line.trim()) {
+                items.push({
+                  fullText: line,
+                  runs: [{ text: line, start: 0, end: line.length, bold: false, underline: false, color: null, highlight: null }],
+                });
+              }
             }
           }
         }
       }
-    }
+    };
+
+    walkBodyNodes(body);
 
     return parseStructuredItems(items, fileName, 'docx', tableAnswers);
   }
@@ -148,6 +155,15 @@
             if (hNode) {
               const val = hNode.getAttribute('w:val');
               if (val && val !== 'none') highlight = val;
+            }
+            if (!highlight) {
+              const shdNode = rPr.getElementsByTagName('w:shd')[0];
+              if (shdNode) {
+                const fill = (shdNode.getAttribute('w:fill') || '').toUpperCase();
+                if (fill && fill !== 'AUTO' && fill !== 'FFFFFF' && fill !== 'NONE') {
+                  highlight = fill;
+                }
+              }
             }
           }
 

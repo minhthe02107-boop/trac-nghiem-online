@@ -164,7 +164,7 @@
   const $ = (id) => document.getElementById(id);
 
   function showView(viewId) {
-    ['view-setup', 'view-quiz', 'view-review'].forEach((id) => {
+    ['view-setup', 'view-library', 'view-quiz', 'view-review'].forEach((id) => {
       $(id).classList.toggle('hidden', id !== viewId);
       $(id).classList.toggle('active', id === viewId);
     });
@@ -1200,13 +1200,24 @@
 
   function renderSharedQuizzes() {
     const listEl = $('shared-quizzes-list');
-    if (!state.sharedQuizzes.length) {
-      listEl.innerHTML = '<div class="muted small">Chưa có bài trắc nghiệm nào được đăng. Hãy tải file lên và đăng bài đầu tiên!</div>';
+    const query = ($('library-search-input')?.value || '').trim().toLowerCase();
+    const filtered = query
+      ? state.sharedQuizzes.filter(
+          (qz) =>
+            (qz.title || '').toLowerCase().includes(query) ||
+            (qz.author_username || '').toLowerCase().includes(query)
+        )
+      : state.sharedQuizzes;
+
+    if (!filtered.length) {
+      listEl.innerHTML = query
+        ? '<div class="muted small">Không tìm thấy bài trắc nghiệm nào khớp từ khóa.</div>'
+        : '<div class="muted small">Chưa có bài trắc nghiệm nào được đăng. Hãy tải file lên và đăng bài đầu tiên!</div>';
       return;
     }
     listEl.innerHTML = '';
 
-    state.sharedQuizzes.forEach((qz) => {
+    filtered.forEach((qz) => {
       const row = document.createElement('div');
       row.className = 'shared-item';
       const dateStr = new Date(qz.created_at).toLocaleDateString('vi-VN');
@@ -1230,6 +1241,7 @@
 
       row.querySelector('.btn-take-shared').addEventListener('click', () => {
         const cloned = (qz.questions || []).map((q) => ({ ...q, options: [...(q.options || [])] }));
+        showView('view-setup');
         loadBank(cloned, {
           quizId: qz.id,
           title: qz.title,
@@ -1283,6 +1295,16 @@
     pill.className = 'user-pill';
     pill.innerHTML = `👤 ${escapeHtml(u.username)} ${statusBadge}`;
     actions.appendChild(pill);
+
+    const libBtn = document.createElement('button');
+    libBtn.type = 'button';
+    libBtn.className = 'btn btn-secondary btn-sm';
+    libBtn.textContent = '📚 Kho đề';
+    libBtn.addEventListener('click', () => {
+      showView('view-library');
+      loadSharedQuizzes();
+    });
+    actions.appendChild(libBtn);
 
     if (u.role === 'admin') {
       const adminBtn = document.createElement('button');
@@ -1414,6 +1436,12 @@
 
     $('btn-gate-login').addEventListener('click', () => openAuthModal('login'));
     $('btn-gate-register').addEventListener('click', () => openAuthModal('register'));
+    $('btn-open-library').addEventListener('click', () => {
+      showView('view-library');
+      loadSharedQuizzes();
+    });
+    $('btn-back-from-library').addEventListener('click', () => showView('view-setup'));
+    $('library-search-input').addEventListener('input', renderSharedQuizzes);
     $('btn-refresh-shared').addEventListener('click', loadSharedQuizzes);
     $('btn-refresh-history').addEventListener('click', loadHistory);
     $('btn-refresh-uploads').addEventListener('click', loadUserUploads);
