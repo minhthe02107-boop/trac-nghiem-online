@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Trắc Nghiệm Linh Hoạt — Tự Động Nhận Diện Đáp Án</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=3" />
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" defer></script>
@@ -13,9 +13,9 @@
   <script src="avatar-art-hair.js?v=3" defer></script>
   <script src="avatar-art-outfit.js?v=3" defer></script>
   <script src="avatar-art-extra.js?v=3" defer></script>
-  <script src="avatar.js?v=4" defer></script>
+  <script src="avatar.js?v=5" defer></script>
   <script src="parser.js" defer></script>
-  <script src="app.js?v=8" defer></script>
+  <script src="app.js?v=12" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -262,7 +262,7 @@ D. Hải Phòng</pre>
 
         <div class="toolbar-buttons">
           <button type="button" id="btn-open-gemini-quiz" class="btn btn-outline" style="border-color:#6366f1; color:#4f46e5;">
-            ✨ Hỏi Gemini
+            ✨ Hỏi AI
           </button>
           <button type="button" id="btn-pause-check" class="btn btn-warning">
             ⏸ Dừng &amp; Kiểm tra câu đã làm
@@ -563,6 +563,10 @@ D. Hải Phòng</pre>
           </div>
 
           <label class="checkbox-row" style="margin-top:8px; padding-top:10px; border-top:1px solid var(--border);">
+            <input type="checkbox" id="av-animate-toggle" checked />
+            <span>✨ Bật hiệu ứng động cho Avatar (chuyển động, nhìn theo chuột, hạt Aura)</span>
+          </label>
+          <label class="checkbox-row" style="margin-top:6px;">
             <input type="checkbox" id="av-fireworks-toggle" checked />
             <span>🎉 Bật hiệu ứng khi trả lời đúng / sai</span>
           </label>
@@ -574,52 +578,49 @@ D. Hải Phòng</pre>
     </div>
   </div>
 
-  <!-- FLOATING GEMINI ASSISTANT WINDOW -->
-  <div id="gemini-drawer" class="gemini-drawer hidden" role="dialog" aria-label="Cửa sổ hỏi đáp Gemini">
+  <!-- FLOATING AI ASSISTANT WINDOW (GEMINI / GPT / CLAUDE) -->
+  <div id="gemini-drawer" class="gemini-drawer hidden" role="dialog" aria-label="Cửa sổ hỏi đáp AI">
     <div class="gemini-drawer-header">
       <div style="display:flex; align-items:center; gap:8px;">
         <span style="font-size:18px;">✨</span>
         <div>
-          <strong style="font-size:14px; display:block; line-height:1.2;">Cửa sổ hỏi đáp Gemini</strong>
-          <span style="font-size:11px; opacity:0.85;">Tự soạn câu hỏi từ câu trắc nghiệm hiện tại</span>
+          <strong style="font-size:14px; display:block; line-height:1.2;">Cửa sổ hỏi đáp AI</strong>
+          <span style="font-size:11px; opacity:0.85;">Hỗ trợ Gemini · ChatGPT (GPT) · Claude</span>
         </div>
       </div>
       <button type="button" id="btn-close-gemini" class="btn btn-ghost btn-sm" style="color:#fff;">✕</button>
     </div>
     <div class="gemini-drawer-body">
+      <div id="ai-provider-tabs" style="display:flex; gap:6px; margin-bottom:10px;">
+        <button type="button" class="pill-btn active" data-ai-provider="gemini" style="flex:1; padding:6px 8px; font-size:12px;">✨ Gemini</button>
+        <button type="button" class="pill-btn" data-ai-provider="openai" style="flex:1; padding:6px 8px; font-size:12px;">🤖 ChatGPT</button>
+        <button type="button" class="pill-btn" data-ai-provider="claude" style="flex:1; padding:6px 8px; font-size:12px;">🧠 Claude</button>
+      </div>
+
       <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px;">
-        <label class="config-label" for="gemini-prompt-input" style="margin:0; font-size:12px;">Nội dung gửi cho Gemini (có thể chỉnh sửa)</label>
+        <label class="config-label" for="gemini-prompt-input" style="margin:0; font-size:12px;">Nội dung gửi AI (có thể chỉnh sửa)</label>
         <button type="button" id="btn-gemini-reload-q" class="btn btn-ghost btn-sm" style="font-size:11px; padding:3px 8px;">↻ Lấy lại câu đang xem</button>
       </div>
-      <textarea id="gemini-prompt-input" class="gemini-prompt-box" rows="6" placeholder="Chọn một câu hỏi trắc nghiệm hoặc gõ thắc mắc của bạn..."></textarea>
+      <textarea id="gemini-prompt-input" class="gemini-prompt-box" rows="5" placeholder="Chọn một câu hỏi trắc nghiệm hoặc gõ thắc mắc của bạn..."></textarea>
 
       <div id="gemini-status-msg" class="alert alert-success hidden" style="margin:8px 0 0; padding:8px 10px; font-size:12px;"></div>
 
-      <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">
-        <button type="button" id="btn-gemini-open-popup" class="btn btn-primary" style="width:100%;">
-          🚀 Mở cửa sổ Gemini (tự đăng nhập) &amp; Sao chép câu hỏi
-        </button>
-        <div style="display:flex; gap:8px;">
-          <button type="button" id="btn-gemini-copy" class="btn btn-outline btn-sm" style="flex:1;">
-            📋 Sao chép câu hỏi
-          </button>
-          <button type="button" id="btn-gemini-toggle-api" class="btn btn-ghost btn-sm" style="flex:1;">
-            ⚡ Hỏi trực tiếp bằng API Key
-          </button>
-        </div>
-      </div>
-
-      <p class="muted small" style="margin:8px 0 0; font-size:11.5px; line-height:1.45;">
-        💡 Khi bấm <strong>Mở cửa sổ Gemini</strong>, câu hỏi đã được tự động copy. Sang cửa sổ Gemini vừa mở (đăng nhập tài khoản Google của bạn), chỉ cần nhấn <strong>Ctrl+V → Enter</strong> là có ngay lời giải thích!
-      </p>
-
-      <div id="gemini-api-section" class="hidden" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
-        <label class="config-label" for="gemini-api-key-input" style="font-size:12px;">Gemini API Key cá nhân (lưu trên máy bạn)</label>
+      <div id="gemini-api-section" style="margin-top:10px;">
+        <label class="config-label" id="ai-key-label" for="gemini-api-key-input" style="font-size:12px;">Gemini API Key cá nhân (lưu trên máy bạn)</label>
         <div style="display:flex; gap:6px;">
           <input type="password" id="gemini-api-key-input" class="text-input" placeholder="AIza..." style="font-size:12px; padding:7px 10px;" />
           <button type="button" id="btn-gemini-ask-direct" class="btn btn-primary btn-sm" style="white-space:nowrap;">✨ Hỏi ngay</button>
         </div>
         <div id="gemini-direct-reply" class="gemini-reply-box hidden"></div>
+      </div>
+
+      <div style="display:flex; gap:8px; margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
+        <button type="button" id="btn-gemini-open-popup" class="btn btn-outline btn-sm" style="flex:1.4;">
+          🚀 Mở web Gemini &amp; Copy
+        </button>
+        <button type="button" id="btn-gemini-copy" class="btn btn-ghost btn-sm" style="flex:1;">
+          📋 Sao chép
+        </button>
       </div>
     </div>
   </div>

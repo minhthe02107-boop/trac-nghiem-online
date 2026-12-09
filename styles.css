@@ -1186,6 +1186,12 @@ h1, h2, h3, h4 {
   height: 100%;
   overflow: visible;
 }
+.avatar-svg.no-anim,
+.avatar-svg.no-anim * {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+}
 
 .av-rig-head {
   transform-origin: 100px 124px;
@@ -1511,16 +1517,35 @@ h1, h2, h3, h4 {
 }
 .gemini-reply-box {
   margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: #f5f3ff;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #ffffff;
   border: 1px solid #ddd6fe;
-  font-size: 13px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  max-height: 240px;
+  box-shadow: inset 0 1px 2px rgba(79, 70, 229, 0.05);
+  font-family: 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.68;
+  letter-spacing: 0.01em;
+  max-height: 280px;
   overflow-y: auto;
+  color: #1e293b;
+}
+.gemini-reply-box p {
+  margin: 0 0 8px;
+}
+.gemini-reply-box p:last-child {
+  margin-bottom: 0;
+}
+.gemini-reply-box ul {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+}
+.gemini-reply-box li {
+  margin-bottom: 4px;
+}
+.gemini-reply-box strong {
   color: #1e1b4b;
+  font-weight: 700;
 }
 
 @keyframes avAuraSpin {

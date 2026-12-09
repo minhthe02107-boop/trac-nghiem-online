@@ -19,6 +19,7 @@
     auraColor: '#4f46e5',
     bgStyle: 'default',
     pet: 'none',
+    animate: true,
     fireworks: true,
     correctFx: 'fireworks',
     wrongFx: 'rain',
@@ -148,9 +149,10 @@
       auraSvg += `<g class="av-aura-hue"><circle cx="100" cy="98" r="83" fill="none" stroke="#22d3ee" stroke-width="4" opacity="0.55" /><circle cx="100" cy="98" r="76" fill="none" stroke="#a855f7" stroke-width="2.5" stroke-dasharray="18 8" opacity="0.65" class="av-aura-spin" /></g>`;
     }
 
+    const animCls = c.animate === false ? ' no-anim' : '';
     const art = window.AvatarArt.build(c, mood, uid);
     return `
-      <svg viewBox="0 0 200 190" class="avatar-svg mood-${mood}" xmlns="http://www.w3.org/2000/svg">
+      <svg viewBox="0 0 200 190" class="avatar-svg mood-${mood}${animCls}" xmlns="http://www.w3.org/2000/svg">
         <defs>${art.defs}</defs>
         ${art.bg}
         ${auraSvg}
@@ -173,6 +175,7 @@
     gazeAttached = true;
     document.addEventListener('pointermove', (e) => {
       document.querySelectorAll('.avatar-svg').forEach((svg) => {
+        if (svg.classList.contains('no-anim')) return;
         const rect = svg.getBoundingClientRect();
         if (rect.width === 0 || rect.height === 0) return;
         const nx = Math.max(-1, Math.min(1, (e.clientX - (rect.left + rect.width / 2)) / 360));
@@ -191,6 +194,7 @@
     stageEl.querySelectorAll('.av-particle-canvas, .av-css-aura-backdrop, .av-css-orbit-ring').forEach((el) => el.remove());
 
     const c = { ...DEFAULT_AVATAR, ...cfg };
+    if (c.animate === false) return;
     const auraList = getAuraList(c);
     if (auraList.length === 0) return;
 

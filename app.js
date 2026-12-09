@@ -2294,6 +2294,7 @@
     renderFxPills('av-correct-fx-pills', correctEffects, 'correctFx', true);
     renderFxPills('av-wrong-fx-pills', wrongEffects, 'wrongFx', false);
 
+    if ($('av-animate-toggle')) $('av-animate-toggle').checked = draftAvatar.animate !== false;
     $('av-fireworks-toggle').checked = draftAvatar.fireworks !== false;
   }
 
@@ -2334,6 +2335,15 @@
       });
     });
 
+    if ($('av-animate-toggle')) {
+      $('av-animate-toggle').addEventListener('change', (e) => {
+        if (draftAvatar) {
+          draftAvatar.animate = Boolean(e.target.checked);
+          renderAvatarPreview();
+        }
+      });
+    }
+
     $('av-fireworks-toggle').addEventListener('change', (e) => {
       if (draftAvatar) draftAvatar.fireworks = Boolean(e.target.checked);
     });
@@ -2351,9 +2361,35 @@
     });
   }
 
-  // ==================== GEMINI ASSISTANT WINDOW ====================
+  // ==================== AI ASSISTANT WINDOW (GEMINI / GPT / CLAUDE) ====================
   let geminiPopupWin = null;
   const LS_GEMINI_KEY = 'quiz_gemini_api_key_v1';
+  const LS_AI_PROVIDER = 'quiz_ai_provider_v1';
+  const AI_PROVIDERS = {
+    gemini: {
+      name: 'Gemini',
+      storageKey: LS_GEMINI_KEY,
+      label: 'Gemini API Key (tạo miễn phí tại aistudio.google.com)',
+      placeholder: 'AIza...',
+      webUrl: 'https://gemini.google.com/app',
+    },
+    openai: {
+      name: 'ChatGPT',
+      storageKey: 'quiz_openai_api_key_v1',
+      label: 'OpenAI API Key (platform.openai.com)',
+      placeholder: 'sk-...',
+      webUrl: 'https://chatgpt.com/',
+    },
+    claude: {
+      name: 'Claude',
+      storageKey: 'quiz_claude_api_key_v1',
+      label: 'Anthropic Claude API Key (console.anthropic.com)',
+      placeholder: 'sk-ant-...',
+      webUrl: 'https://claude.ai/new',
+    },
+  };
+  let currentAiProvider = localStorage.getItem(LS_AI_PROVIDER) || 'gemini';
+  if (!AI_PROVIDERS[currentAiProvider]) currentAiProvider = 'gemini';
 
   function buildGeminiQuestionPrompt(idx) {
     const qIdx = typeof idx === 'number' && state.sessionQuestions[idx] ? idx : state.currentIndex || 0;
@@ -2366,7 +2402,50 @@
       isChecked && q.correctIndex !== null && q.options[q.correctIndex]
         ? `\nĐáp án đúng theo đề: ${letters[q.correctIndex]}. ${q.options[q.correctIndex]}`
         : '';
-    return `Hãy giải thích chi tiết và dễ hiểu câu trắc nghiệm sau bằng tiếng Việt (giải thích vì sao đáp án đúng là đúng và vì sao các phương án còn lại sai):\n\nCâu hỏi: ${q.question}\n${optsText}${ansLine}`;
+    return `Giải thích đúng sai:\n\nCâu hỏi: ${q.question}\n${optsText}${ansLine}`;
+  }
+
+  function formatGeminiReplyHtml(text) {
+    const escaped = escapeHtml(text || '');
+    const lines = escaped.split(/\r?\n/);
+    let html = '';
+    let inList = false;
+    const inlineFmt = (s) =>
+      s
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/`([^`]+)`/g, '<code style="background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:13px;">$1</code>');
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        if (inList) {
+          html += '</ul>';
+          inList = false;
+        }
+        continue;
+      }
+      const bulletMatch = line.match(/^[-*•]\s+(.*)$/);
+      if (bulletMatch) {
+        if (!inList) {
+          html += '<ul>';
+          inList = true;
+        }
+        html += `<li>${inlineFmt(bulletMatch[1])}</li>`;
+      } else {
+        if (inList) {
+          html += '</ul>';
+          inList = false;
+        }
+        const headingMatch = line.match(/^#{1,3}\s+(.*)$/);
+        if (headingMatch) {
+          html += `<p><strong>${inlineFmt(headingMatch[1])}</strong></p>`;
+        } else {
+          html += `<p>${inlineFmt(line)}</p>`;
+        }
+      }
+    }
+    if (inList) html += '</ul>';
+    return html || `<p>${escaped}</p>`;
   }
 
   function showGeminiStatus(text, isError = false) {
@@ -2404,12 +2483,113 @@
     }
   }
 
+  function syncAiProviderUI() {
+    const info = AI_PROVIDERS[currentAiProvider] || AI_PROVIDERS.gemini;
+    document.querySelectorAll('#ai-provider-tabs [data-ai-provider]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.aiProvider === currentAiProvider);
+    });
+    if ($('ai-key-label')) $('ai-key-label').textContent = info.label;
+    if ($('gemini-api-key-input')) {
+      $('gemini-api-key-input').placeholder = info.placeholder;
+      $('gemini-api-key-input').value = localStorage.getItem(info.storageKey) || '';
+    }
+    if ($('btn-gemini-open-popup')) {
+      $('btn-gemini-open-popup').textContent = `🚀 Mở web ${info.name} & Copy`;
+    }
+  }
+
+  async function callAiProvider(provider, key, prompt) {
+    if (provider === 'gemini') {
+      const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+      let lastErr = '';
+      for (const model of modelsToTry) {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+          }
+        );
+        const data = await res.json();
+        if (res.ok) {
+          return data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || 'Không nhận được câu trả lời.';
+        }
+        lastErr = data?.error?.message || `Lỗi Gemini API (${res.status})`;
+        if (res.status !== 404 && !/no longer available|not found/i.test(lastErr)) break;
+      }
+      throw new Error(lastErr || 'Không gọi được Gemini API.');
+    }
+
+    if (provider === 'openai') {
+      const modelsToTry = ['gpt-4o-mini', 'gpt-4.1-mini'];
+      let lastErr = '';
+      for (const model of modelsToTry) {
+        const res = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${key}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages: [{ role: 'user', content: prompt }],
+          }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          return data?.choices?.[0]?.message?.content || 'Không nhận được câu trả lời.';
+        }
+        lastErr = data?.error?.message || `Lỗi OpenAI API (${res.status})`;
+        if (res.status !== 404 && !/does not exist|not found/i.test(lastErr)) break;
+      }
+      throw new Error(lastErr || 'Không gọi được OpenAI API.');
+    }
+
+    if (provider === 'claude') {
+      const modelsToTry = ['claude-3-5-haiku-latest', 'claude-sonnet-4-20250514'];
+      let lastErr = '';
+      for (const model of modelsToTry) {
+        const res = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': key,
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true',
+          },
+          body: JSON.stringify({
+            model,
+            max_tokens: 1024,
+            messages: [{ role: 'user', content: prompt }],
+          }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          return (data?.content || []).map((b) => b.text || '').join('') || 'Không nhận được câu trả lời.';
+        }
+        lastErr = data?.error?.message || `Lỗi Claude API (${res.status})`;
+        if (res.status !== 404 && !/not_found|not found/i.test(lastErr)) break;
+      }
+      throw new Error(lastErr || 'Không gọi được Claude API.');
+    }
+
+    throw new Error('Nhà cung cấp AI không hợp lệ.');
+  }
+
   function initGeminiDrawer() {
     const drawer = $('gemini-drawer');
     if (!drawer) return;
 
-    const savedKey = localStorage.getItem(LS_GEMINI_KEY) || '';
-    if ($('gemini-api-key-input')) $('gemini-api-key-input').value = savedKey;
+    syncAiProviderUI();
+
+    document.querySelectorAll('#ai-provider-tabs [data-ai-provider]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentAiProvider = btn.dataset.aiProvider;
+        localStorage.setItem(LS_AI_PROVIDER, currentAiProvider);
+        syncAiProviderUI();
+      });
+    });
 
     if ($('btn-open-gemini-quiz')) {
       $('btn-open-gemini-quiz').addEventListener('click', () => openGeminiDrawer(state.currentIndex));
@@ -2425,56 +2605,54 @@
 
     $('btn-gemini-copy').addEventListener('click', async () => {
       const ok = await copyGeminiPrompt();
-      if (ok) showGeminiStatus('✓ Đã sao chép câu hỏi! Bạn có thể dán (Ctrl+V) vào Gemini.');
+      if (ok) showGeminiStatus('✓ Đã sao chép câu hỏi! Bạn có thể dán (Ctrl+V) vào AI.');
     });
 
     $('btn-gemini-open-popup').addEventListener('click', async () => {
       await copyGeminiPrompt();
+      const info = AI_PROVIDERS[currentAiProvider] || AI_PROVIDERS.gemini;
+      const promptText = ($('gemini-prompt-input')?.value || '').trim();
+      let targetUrl = info.webUrl;
+      if (promptText && (currentAiProvider === 'openai' || currentAiProvider === 'claude')) {
+        const sep = targetUrl.includes('?') ? '&' : '?';
+        targetUrl = `${targetUrl}${sep}q=${encodeURIComponent(promptText)}`;
+      }
       const w = 480;
       const h = Math.min(760, window.screen.availHeight - 60);
       const left = Math.max(0, window.screen.availWidth - w - 20);
       const top = 40;
       geminiPopupWin = window.open(
-        'https://gemini.google.com/app',
+        targetUrl,
         'gemini_helper_win',
         `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`
       );
       if (geminiPopupWin) geminiPopupWin.focus();
-      showGeminiStatus('✓ Đã sao chép câu hỏi & mở cửa sổ Gemini! Hãy nhấn Ctrl+V → Enter trong cửa sổ Gemini.');
-    });
-
-    $('btn-gemini-toggle-api').addEventListener('click', () => {
-      $('gemini-api-section').classList.toggle('hidden');
+      showGeminiStatus(
+        currentAiProvider === 'gemini'
+          ? `✓ Đã sao chép câu hỏi & mở cửa sổ ${info.name}! Nhấn Ctrl+V → Enter để gửi.`
+          : `✓ Đã mở cửa sổ ${info.name} với câu hỏi điền sẵn (và đã sao chép dự phòng)!`
+      );
     });
 
     $('btn-gemini-ask-direct').addEventListener('click', async () => {
+      const info = AI_PROVIDERS[currentAiProvider] || AI_PROVIDERS.gemini;
       const key = ($('gemini-api-key-input').value || '').trim();
       const prompt = ($('gemini-prompt-input').value || '').trim();
       const replyEl = $('gemini-direct-reply');
       if (!key) {
-        showGeminiStatus('Vui lòng dán Gemini API Key (tạo miễn phí tại aistudio.google.com).', true);
+        showGeminiStatus(`Vui lòng nhập ${info.label}.`, true);
         return;
       }
       if (!prompt) {
         showGeminiStatus('Vui lòng nhập câu hỏi cần giải thích.', true);
         return;
       }
-      localStorage.setItem(LS_GEMINI_KEY, key);
-      replyEl.textContent = '⏳ Gemini đang suy nghĩ giải thích...';
+      localStorage.setItem(info.storageKey, key);
+      replyEl.textContent = `⏳ ${info.name} đang suy nghĩ giải thích...`;
       replyEl.classList.remove('hidden');
       try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-          }
-        );
-        const data = await res.json();
-        if (!res.ok) throw new Error(data?.error?.message || `Lỗi API (${res.status})`);
-        const answer = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || 'Không nhận được câu trả lời.';
-        replyEl.textContent = answer;
+        const answer = await callAiProvider(currentAiProvider, key, prompt);
+        replyEl.innerHTML = formatGeminiReplyHtml(answer);
       } catch (err) {
         replyEl.textContent = `❌ Lỗi: ${err.message}`;
       }
