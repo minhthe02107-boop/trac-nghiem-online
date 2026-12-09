@@ -87,7 +87,14 @@
       if (!xmlText) throw new Error('Không đọc được nội dung file Word.');
       const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
       const paras = Array.from(doc.getElementsByTagName('w:p'));
-      return paras.map((p) => p.textContent || '').filter((s) => s.trim()).join('\n');
+      return paras
+        .map((p) => {
+          const runs = extractParagraphRuns(p);
+          const fullText = runs.map((r) => r.text).join('');
+          return annotateLineWithRuns(fullText, runs);
+        })
+        .filter((s) => s.trim())
+        .join('\n');
     }
     if (ext === 'doc') {
       const bytes = new Uint8Array(await file.arrayBuffer());
@@ -724,6 +731,51 @@
     return parseStructuredItems(items, fileName, 'text', new Map());
   }
 
+  function formatRunTags(fmt) {
+    if (!fmt) return '';
+    const tags = [];
+    if (fmt.highlight) tags.push('TÔ NỀN');
+    if (fmt.colored) tags.push('CHỮ MÀU');
+    if (fmt.underline) tags.push('GẠCH CHÂN');
+    if (fmt.bold) tags.push('IN ĐẬM');
+    return tags.length ? ` [${tags.join(' + ')}]` : '';
+  }
+
+  function annotateLineWithRuns(fullText, runs) {
+    const trimmed = (fullText || '').trim();
+    if (!trimmed) return '';
+    if (!Array.isArray(runs) || runs.length === 0) return trimmed;
+    const splitOpts = splitMultipleOptionsOnLine(fullText, runs);
+    if (splitOpts.length > 0) {
+      return splitOpts
+        .map((o) => `${o.letter}. ${o.text.trim()}${formatRunTags(o)}`)
+        .join('   ');
+    }
+    const fmt = getFormattingForRange(runs, 0, fullText.length);
+    const hasSpecial = fmt.highlight || fmt.colored || fmt.underline;
+    return hasSpecial ? `${trimmed}${formatRunTags(fmt)}` : trimmed;
+  }
+
+  function buildAnnotatedText(items, answerKeyMap) {
+    const lines = [];
+    for (const it of items || []) {
+      const line = annotateLineWithRuns(it.fullText, it.runs);
+      if (line) lines.push(line);
+    }
+    let answerKeyText = '';
+    if (answerKeyMap && answerKeyMap.size > 0) {
+      const pairs = [];
+      for (const [k, v] of answerKeyMap.entries()) {
+        pairs.push(`${k}.${v}`);
+      }
+      answerKeyText = `BẢNG ĐÁP ÁN TỪ FILE: ${pairs.join(' ')}`;
+    }
+    return {
+      annotatedText: lines.join('\n'),
+      answerKeyText,
+    };
+  }
+
   function extractScenarioRange(text) {
     const m = text.match(/(?:từ\s*)?(?:câu|questions?|q\.?)\s*(\d+)\s*(?:đến|tới|->|\-|–|—|to)\s*(?:câu\s*)?(\d+)/i);
     if (m) {
@@ -954,6 +1006,7 @@
     }
 
     const groupIds = new Set(normalizedQuestions.map((q) => q.groupId).filter(Boolean));
+    const { annotatedText, answerKeyText } = buildAnnotatedText(items, answerKeyMap);
 
     if (normalizedQuestions.length === 0) {
       throw new Error(
@@ -970,6 +1023,8 @@
         detectedCount: autoDetectedCount,
         missingCount: normalizedQuestions.length - autoDetectedCount,
         scenarioGroupCount: groupIds.size,
+        annotatedText,
+        answerKeyText,
       },
     };
   }

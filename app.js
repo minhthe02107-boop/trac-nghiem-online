@@ -328,6 +328,13 @@
     return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
   }
 
+  function stripFormattingTags(str) {
+    return String(str || '')
+      .replace(/\s*\[(?:TÔ NỀN|CHỮ MÀU|GẠCH CHÂN|IN ĐẬM)(?:\s*\+\s*(?:TÔ NỀN|CHỮ MÀU|GẠCH CHÂN|IN ĐẬM))*\]\s*/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   async function aiScanQuizFile(file) {
     const scanKey = BUILTIN_SCAN_KEY;
     if (!scanKey) {
@@ -345,37 +352,66 @@
       }
     };
 
-    setProg(`⏳ Đang trích xuất văn bản từ "${file.name}"...`);
-    const rawText = (await window.extractRawQuizText(file)).trim();
+    setProg(`⏳ Đang đọc định dạng, màu sắc & trích xuất văn bản từ "${file.name}"...`);
+
+    // 1. Run local parser first to capture exact Word/PDF colors, highlights, bold, auto-numbering, and answer key tables
+    let localResult = null;
+    try {
+      localResult = await window.parseQuizFile(file);
+    } catch {
+      localResult = null;
+    }
+
+    const localAnswerBySig = new Map();
+    if (localResult && Array.isArray(localResult.questions)) {
+      localResult.questions.forEach((lq) => {
+        if (lq.correctIndex !== null && lq.correctIndex >= 0) {
+          localAnswerBySig.set(wrongQuestionSig(lq), lq.correctIndex);
+        }
+      });
+    }
+
+    const answerKeyText = localResult?.meta?.answerKeyText || '';
+    const rawText = (
+      localResult?.meta?.annotatedText ||
+      (await window.extractRawQuizText(file))
+    ).trim();
     if (!rawText) throw new Error('File không có nội dung văn bản để AI quét.');
 
-    const chunks = splitTextIntoChunks(rawText, 15000);
+    const chunks = splitTextIntoChunks(rawText, 14000);
     const allQuestions = [];
     const summaries = [];
 
     for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
-      setProg(`✨ AI đang tự động quét file & tách bộ câu tình huống (phần ${cIdx + 1}/${chunks.length})...`);
-      const prompt = `Bạn là bộ phân tích đề trắc nghiệm thông minh. Hãy quét toàn bộ văn bản đề thi sau và trả về DUY NHẤT 1 JSON hợp lệ (không thêm lời giải thích bên ngoài JSON) theo đúng cấu trúc:
+      setProg(`✨ AI đang quét thông minh (nhận diện đáp án & câu tình huống) — phần ${cIdx + 1}/${chunks.length}...`);
+      const keyBlock = answerKeyText ? `\n${answerKeyText}\n` : '';
+      const prompt = `Bạn là chuyên gia phân tích & giải đề trắc nghiệm. Hãy đọc kỹ văn bản đề thi dưới đây và trả về DUY NHẤT 1 JSON hợp lệ (không có chữ nào ngoài JSON) theo cấu trúc:
 {
-  "summary": "Tóm tắt ngắn gọn số câu lẻ và số bộ tình huống tìm thấy",
+  "summary": "Tóm tắt ngắn gọn số câu và số bộ tình huống tìm thấy",
   "questions": [
     {
-      "question": "Nội dung câu hỏi (không kèm chữ Câu 1:)",
-      "options": ["Phương án A", "Phương án B", "Phương án C", "Phương án D"],
+      "question": "Nội dung câu hỏi (bỏ chữ Câu 1: ở đầu)",
+      "options": ["Nội dung A", "Nội dung B", "Nội dung C", "Nội dung D"],
       "correctIndex": 0,
-      "explanation": "Giải thích ngắn nếu có, không thì chuỗi rỗng",
+      "explanation": "Giải thích ngắn gọn 1 câu vì sao đúng",
       "groupId": "th1 hoặc null nếu là câu lẻ",
       "groupTitle": "Tên tình huống/chủ đề (ví dụ: Tình huống 1) hoặc chuỗi rỗng",
-      "groupPassage": "Toàn bộ nội dung đoạn tình huống/dữ kiện dùng chung cho nhóm câu này, hoặc chuỗi rỗng nếu là câu lẻ"
+      "groupPassage": "Toàn bộ nội dung tình huống dùng chung cho nhóm câu này, hoặc chuỗi rỗng nếu là câu lẻ"
     }
   ]
 }
-Quy tắc bắt buộc:
-- Nếu có đoạn tình huống/chủ đề/đoạn văn dùng chung cho nhiều câu liên tiếp, TẤT CẢ các câu thuộc tình huống đó phải có CÙNG groupId (ví dụ "c${cIdx}_th1"), có đủ groupTitle và groupPassage nguyên vẹn.
-- Câu hỏi riêng lẻ để groupId = null, groupTitle = "", groupPassage = "".
-- correctIndex là chỉ số 0-based (0=A, 1=B, 2=C, 3=D). Nếu đề có sẵn đáp án đúng thì lấy đúng theo đề; nếu đề không đánh dấu đáp án thì tự xác định đáp án đúng chính xác nhất.
-- Không bỏ sót câu hỏi nào trong đoạn văn bản dưới đây:
 
+QUY TẮC NHẬN DIỆN ĐÁP ÁN ĐÚNG (BẮT BUỘC TUÂN THỦ):
+1. Trong văn bản dưới đây, các phương án được tác giả đánh dấu trong file Word/PDF sẽ có nhãn [TÔ NỀN], [CHỮ MÀU], [GẠCH CHÂN], [IN ĐẬM], dấu * ở đầu, dòng "Đáp án:", hoặc nằm trong "BẢNG ĐÁP ÁN TỪ FILE".
+   - Nếu trong 1 câu có DUY NHẤT 1 phương án mang nhãn [TÔ NỀN] / [CHỮ MÀU] / [GẠCH CHÂN] / [IN ĐẬM] (hoặc khớp BẢNG ĐÁP ÁN / dấu *), thì BẮT BUỘC chọn phương án đó làm correctIndex!
+   - Xóa sạch các nhãn [TÔ NỀN], [CHỮ MÀU], [GẠCH CHÂN], [IN ĐẬM] khỏi nội dung trong mảng "options".
+2. Nếu câu hỏi KHÔNG có bất kỳ đánh dấu hay bảng đáp án nào trong file:
+   - Hãy dùng kiến thức chuyên môn chính xác nhất của bạn (Luật Việt Nam, Kinh tế chính trị, Triết học, Tiếng Anh, Khoa học, Tin học...) để TỰ XÁC ĐỊNH đáp án đúng và điền số nguyên correctIndex (0=A, 1=B, 2=C, 3=D). KHÔNG để correctIndex là null!
+3. Quy tắc câu tình huống:
+   - Nếu có đoạn tình huống/chủ đề/đoạn văn dùng chung cho nhiều câu liên tiếp, TẤT CẢ các câu thuộc tình huống đó phải có CÙNG groupId (ví dụ "c${cIdx}_th1"), có đủ groupTitle và groupPassage nguyên vẹn.
+   - Câu hỏi riêng lẻ để groupId = null, groupTitle = "", groupPassage = "".
+4. Không bỏ sót câu hỏi nào trong đoạn văn bản dưới đây:
+${keyBlock}
 --- NỘI DUNG FILE ---
 ${chunks[cIdx]}`;
 
@@ -385,18 +421,27 @@ ${chunks[cIdx]}`;
       if (Array.isArray(parsed.questions)) {
         parsed.questions.forEach((q) => {
           if (!q || !q.question || !Array.isArray(q.options) || q.options.length < 2) return;
-          const ci = typeof q.correctIndex === 'number' && q.correctIndex >= 0 && q.correctIndex < q.options.length ? q.correctIndex : null;
+          const cleanQ = stripFormattingTags(q.question);
+          const cleanOpts = q.options.map((o) => stripFormattingTags(o));
+          let ci = typeof q.correctIndex === 'number' && q.correctIndex >= 0 && q.correctIndex < cleanOpts.length ? q.correctIndex : null;
+          // Cross-check with local formatting/answer-key detector if AI returned null
+          if (ci === null) {
+            const localCi = localAnswerBySig.get(wrongQuestionSig({ question: cleanQ }));
+            if (typeof localCi === 'number' && localCi >= 0 && localCi < cleanOpts.length) {
+              ci = localCi;
+            }
+          }
           allQuestions.push({
             id: allQuestions.length + 1,
             originalNumber: allQuestions.length + 1,
-            question: String(q.question).trim(),
-            options: q.options.map((o) => String(o).trim()),
+            question: cleanQ,
+            options: cleanOpts,
             correctIndex: ci,
             explanation: String(q.explanation || '').trim(),
             detectionMethod: ci !== null ? 'ai:gemini' : 'none',
             groupId: q.groupId ? `${cIdx}_${q.groupId}` : null,
-            groupTitle: q.groupTitle ? String(q.groupTitle).trim() : '',
-            groupPassage: q.groupPassage ? String(q.groupPassage).trim() : '',
+            groupTitle: q.groupTitle ? stripFormattingTags(q.groupTitle) : '',
+            groupPassage: q.groupPassage ? stripFormattingTags(q.groupPassage) : '',
           });
         });
       }
