@@ -15,7 +15,7 @@
   <script src="avatar-art-extra.js?v=3" defer></script>
   <script src="avatar.js?v=5" defer></script>
   <script src="parser.js?v=7" defer></script>
-  <script src="app.js?v=26" defer></script>
+  <script src="app.js?v=27" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -253,7 +253,7 @@ D. Hải Phòng</pre>
           </div>
         </div>
         <div style="margin-bottom: 14px;">
-          <input type="text" id="library-search-input" class="text-input" placeholder="🔍 Tìm kiếm tên bài trắc nghiệm hoặc người đăng..." />
+          <input type="search" id="library-search-input" name="quiz_library_filter" class="text-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" readonly onfocus="this.removeAttribute('readonly')" placeholder="🔍 Tìm kiếm tên bài trắc nghiệm hoặc người đăng..." />
         </div>
         <div id="shared-quizzes-list" class="shared-list">
           <div class="muted small">Đang tải danh sách bài trắc nghiệm...</div>
@@ -275,7 +275,7 @@ D. Hải Phòng</pre>
           </div>
         </div>
         <div style="margin-bottom: 14px;">
-          <input type="text" id="history-search-input" class="text-input" placeholder="🔍 Tìm kiếm theo tên bài thi trong lịch sử..." />
+          <input type="search" id="history-search-input" name="quiz_history_filter" class="text-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" readonly onfocus="this.removeAttribute('readonly')" placeholder="🔍 Tìm kiếm theo tên bài thi trong lịch sử..." />
         </div>
         <div id="history-list" class="shared-list">
           <div class="muted small">Chưa có lịch sử làm bài nào.</div>

@@ -172,6 +172,12 @@
       $(id).classList.toggle('hidden', id !== viewId);
       $(id).classList.toggle('active', id === viewId);
     });
+    if (viewId === 'view-library' && $('library-search-input')) {
+      $('library-search-input').value = '';
+    }
+    if (viewId === 'view-history' && $('history-search-input')) {
+      $('history-search-input').value = '';
+    }
     if (viewId === 'view-setup' || viewId === 'view-history') {
       loadHistory();
     }
