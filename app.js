@@ -540,7 +540,7 @@
     return pIdx >= 0 ? pIdx : 0;
   }
 
-  function goToQuestion(idx, shouldScroll = true) {
+  function goToQuestion(idx, shouldScroll = false) {
     state.currentIndex = idx;
     state.currentPage = getPageForQuestion(idx);
     renderQuizPage();
@@ -584,7 +584,7 @@
     $('btn-next-page').disabled = state.currentPage >= totalPages - 1;
 
     const listEl = $('quiz-page-questions');
-    listEl.innerHTML = '';
+    const frag = document.createDocumentFragment();
 
     let lastShownGroupKey = null;
 
@@ -616,7 +616,7 @@
             </div>
             ${q.groupPassage ? `<div class="scenario-passage-body">${escapeHtml(q.groupPassage)}</div>` : ''}
           `;
-          listEl.appendChild(scCard);
+          frag.appendChild(scCard);
           lastShownGroupKey = groupKey;
         }
       } else {
@@ -701,7 +701,12 @@
         gemBtn.addEventListener('click', () => openGeminiDrawer(idx));
       }
 
-      listEl.appendChild(card);
+      frag.appendChild(card);
+    }
+    const prevWinY = window.scrollY;
+    listEl.replaceChildren(frag);
+    if (window.scrollY !== prevWinY) {
+      window.scrollTo({ top: prevWinY, behavior: 'auto' });
     }
   }
 
@@ -772,10 +777,10 @@
 
     if (nextOnPage !== -1) {
       setTimeout(() => {
-        goToQuestion(nextOnPage, true);
+        goToQuestion(nextOnPage, false);
       }, stepDelay);
     } else if (state.currentPage + 1 < totalPages) {
-      // All questions on this page are answered -> auto-advance to next page!
+      // All questions on this page are answered -> auto-advance to next page without jumping scroll
       setTimeout(() => {
         state.currentPage++;
         const nextPage = state.pages[state.currentPage] || { indices: [0] };
@@ -790,14 +795,14 @@
         state.currentIndex = firstUnans;
         renderQuizPage();
         renderNavigator();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
       }, pageDelay);
     }
   }
 
   function renderNavigator() {
     const grid = $('q-nav-grid');
-    grid.innerHTML = '';
+    const prevScrollTop = grid.scrollTop;
+    const frag = document.createDocumentFragment();
 
     state.sessionQuestions.forEach((q, i) => {
       const btn = document.createElement('button');
@@ -815,11 +820,14 @@
       }
 
       btn.addEventListener('click', () => {
-        goToQuestion(i, true);
+        goToQuestion(i, false);
       });
 
-      grid.appendChild(btn);
+      frag.appendChild(btn);
     });
+
+    grid.replaceChildren(frag);
+    grid.scrollTop = prevScrollTop;
   }
 
   function initQuizControls() {
@@ -830,7 +838,6 @@
         state.currentIndex = p && p.indices.length ? p.indices[0] : 0;
         renderQuizPage();
         renderNavigator();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     });
 
@@ -841,7 +848,6 @@
         state.currentIndex = p && p.indices.length ? p.indices[0] : 0;
         renderQuizPage();
         renderNavigator();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     });
 
