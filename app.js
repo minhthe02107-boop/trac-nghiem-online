@@ -168,11 +168,11 @@
   const $ = (id) => document.getElementById(id);
 
   function showView(viewId) {
-    ['view-setup', 'view-library', 'view-quiz', 'view-review'].forEach((id) => {
+    ['view-setup', 'view-library', 'view-history', 'view-quiz', 'view-review'].forEach((id) => {
       $(id).classList.toggle('hidden', id !== viewId);
       $(id).classList.toggle('active', id === viewId);
     });
-    if (viewId === 'view-setup') {
+    if (viewId === 'view-setup' || viewId === 'view-history') {
       loadHistory();
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1350,16 +1350,28 @@
   }
 
   function renderHistoryList() {
-    const card = $('history-card');
+    const countBadge = $('history-count-badge');
+    if (countBadge) {
+      const totalHist = state.historyAttempts.length;
+      const inProgress = state.historyAttempts.filter((a) => !a.is_completed).length;
+      countBadge.textContent = inProgress > 0 ? `${totalHist} bài (${inProgress} đang làm dở)` : `${totalHist} bài`;
+    }
     const listEl = $('history-list');
-    if (!state.historyAttempts.length) {
-      card.classList.add('hidden');
+    if (!listEl) return;
+
+    const q = ($('history-search-input')?.value || '').trim().toLowerCase();
+    const filtered = state.historyAttempts.filter((item) => {
+      if (!q) return true;
+      return String(item.quiz_title || '').toLowerCase().includes(q);
+    });
+
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="muted small">${q ? 'Không tìm thấy bài thi nào khớp từ khóa.' : 'Bạn chưa có lịch sử làm bài nào. Hãy chọn đề và bắt đầu làm nhé!'}</div>`;
       return;
     }
-    card.classList.remove('hidden');
     listEl.innerHTML = '';
 
-    state.historyAttempts.slice(0, 12).forEach((item) => {
+    filtered.forEach((item) => {
       const row = document.createElement('div');
       row.className = 'shared-item';
       const dateStr = new Date(item.updated_at).toLocaleString('vi-VN');
@@ -1582,6 +1594,15 @@
       loadSharedQuizzes();
     });
     actions.appendChild(libBtn);
+
+    const histBtn = document.createElement('button');
+    histBtn.type = 'button';
+    histBtn.className = 'btn btn-outline btn-sm';
+    histBtn.textContent = '🕒 Lịch sử';
+    histBtn.addEventListener('click', () => {
+      showView('view-history');
+    });
+    actions.appendChild(histBtn);
 
     if (window.QuizDB?.isAdminLike(u)) {
       const adminBtn = document.createElement('button');
@@ -1935,6 +1956,17 @@
       loadSharedQuizzes();
     });
     $('btn-back-from-library').addEventListener('click', () => showView('view-setup'));
+    if ($('btn-open-history')) {
+      $('btn-open-history').addEventListener('click', () => {
+        showView('view-history');
+      });
+    }
+    if ($('btn-back-from-history')) {
+      $('btn-back-from-history').addEventListener('click', () => showView('view-setup'));
+    }
+    if ($('history-search-input')) {
+      $('history-search-input').addEventListener('input', renderHistoryList);
+    }
     $('library-search-input').addEventListener('input', renderSharedQuizzes);
     $('btn-refresh-shared').addEventListener('click', loadSharedQuizzes);
     $('btn-refresh-history').addEventListener('click', loadHistory);

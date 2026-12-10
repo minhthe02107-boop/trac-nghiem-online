@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Trắc Nghiệm Linh Hoạt — Tự Động Nhận Diện Đáp Án</title>
-  <link rel="stylesheet" href="styles.css?v=4" />
+  <link rel="stylesheet" href="styles.css?v=5" />
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" defer></script>
@@ -14,8 +14,8 @@
   <script src="avatar-art-outfit.js?v=3" defer></script>
   <script src="avatar-art-extra.js?v=3" defer></script>
   <script src="avatar.js?v=5" defer></script>
-  <script src="parser.js?v=6" defer></script>
-  <script src="app.js?v=25" defer></script>
+  <script src="parser.js?v=7" defer></script>
+  <script src="app.js?v=26" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -77,16 +77,21 @@
           </div>
         </div>
 
-        <!-- RESUME / HISTORY CARD (PROMINENT) -->
-        <div id="history-card" class="config-card hidden">
-          <div class="section-head">
-            <div>
-              <h2>🕒 Lịch sử &amp; Bài đang làm dở</h2>
-              <p class="muted small">Lịch sử làm bài riêng của tài khoản đang đăng nhập — thoát ra vào lại làm tiếp ngay.</p>
+        <!-- HISTORY SPOTLIGHT CARD (SUBTLE HIGHLIGHT) -->
+        <div id="history-spotlight-card" class="history-spotlight-card">
+          <div>
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+              <span class="badge badge-info">LỊCH SỬ CÁ NHÂN</span>
+              <span id="history-count-badge" class="badge badge-success">0 bài</span>
             </div>
-            <button type="button" id="btn-refresh-history" class="btn btn-ghost btn-sm">↻ Làm mới</button>
+            <h2 style="margin:0 0 4px; font-size:19px; color:#1e293b;">🕒 Lịch sử làm bài &amp; Bài đang làm dở</h2>
+            <p class="muted small" style="margin:0;">
+              Xem lại bài đã nộp, ôn tập câu sai hoặc tiếp tục ngay các bài đang làm dở của bạn.
+            </p>
           </div>
-          <div id="history-list" class="shared-list"></div>
+          <button type="button" id="btn-open-history" class="btn btn-primary" style="flex-shrink:0;">
+            🕒 Mở Lịch sử làm bài →
+          </button>
         </div>
 
         <!-- USER UPLOADED FILES HISTORY -->
@@ -252,6 +257,28 @@ D. Hải Phòng</pre>
         </div>
         <div id="shared-quizzes-list" class="shared-list">
           <div class="muted small">Đang tải danh sách bài trắc nghiệm...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 1C: HISTORY PAGE -->
+    <section id="view-history" class="view hidden">
+      <div class="config-card">
+        <div class="section-head">
+          <div>
+            <h2>🕒 Lịch sử làm bài &amp; Bài đang làm dở</h2>
+            <p class="muted small">Lịch sử làm bài riêng của tài khoản đang đăng nhập — xem lại bài, làm lại câu sai hoặc làm tiếp ngay.</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btn-refresh-history" class="btn btn-outline btn-sm">↻ Tải lại</button>
+            <button type="button" id="btn-back-from-history" class="btn btn-secondary btn-sm">← Quay lại trang chính</button>
+          </div>
+        </div>
+        <div style="margin-bottom: 14px;">
+          <input type="text" id="history-search-input" class="text-input" placeholder="🔍 Tìm kiếm theo tên bài thi trong lịch sử..." />
+        </div>
+        <div id="history-list" class="shared-list">
+          <div class="muted small">Chưa có lịch sử làm bài nào.</div>
         </div>
       </div>
     </section>

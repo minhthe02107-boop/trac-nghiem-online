@@ -339,7 +339,7 @@
               runText += rChild.textContent || '';
             } else if (rChild.nodeName === 'w:tab' || rChild.nodeName === 'w:ptab') {
               runText += '\t';
-            } else if (rChild.nodeName === 'w:br') {
+            } else if (rChild.nodeName === 'w:br' || rChild.nodeName === 'w:cr') {
               runText += '\n';
             }
           }
@@ -672,6 +672,9 @@
     }
     const xmlText = await contentFile.async('string');
     const xml = new DOMParser().parseFromString(xmlText, 'application/xml');
+    Array.from(xml.getElementsByTagName('text:line-break')).forEach((br) => {
+      br.parentNode?.replaceChild(xml.createTextNode('\n'), br);
+    });
     const nodes = Array.from(xml.querySelectorAll('p, h'));
     const lines = nodes.map((n) => (n.textContent || '').trim()).filter(Boolean);
     return parsePlainText(lines.join('\n'), fileName);
@@ -686,7 +689,9 @@
     for (const el of blocks) {
       // Skip wrapper divs that contain nested block elements
       if (el.tagName === 'DIV' && el.querySelector('p, div, li, tr')) continue;
-      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      const clone = el.cloneNode(true);
+      clone.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+      const text = (clone.textContent || '').replace(/[ \t\f\v]+/g, ' ').replace(/\r\n?/g, '\n').trim();
       if (!text || seen.has(el)) continue;
       seen.add(el);
 
@@ -816,7 +821,56 @@
     return null;
   }
 
-  function parseStructuredItems(items, fileName, sourceType, externalAnswerMap) {
+  function splitItemOnSoftBreaks(item) {
+    const raw = String(item?.fullText || '');
+    if (!/[\r\n\u000b\u2028\u2029]/.test(raw)) {
+      return [item];
+    }
+
+    const runs = Array.isArray(item.runs) && item.runs.length
+      ? item.runs
+      : [{ text: raw, start: 0, end: raw.length, bold: false, underline: false, color: null, highlight: null }];
+
+    const out = [];
+    const breakRe = /\r\n|[\r\n\u000b\u2028\u2029]/g;
+    let segStart = 0;
+    let m;
+
+    const pushSegment = (startIdx, endIdx) => {
+      const segText = raw.slice(startIdx, endIdx);
+      if (!segText.trim()) return;
+      const segRuns = [];
+      for (const r of runs) {
+        const ovStart = Math.max(startIdx, r.start);
+        const ovEnd = Math.min(endIdx, r.end);
+        if (ovEnd <= ovStart) continue;
+        segRuns.push({
+          ...r,
+          text: r.text.slice(ovStart - r.start, ovEnd - r.start),
+          start: ovStart - startIdx,
+          end: ovEnd - startIdx,
+        });
+      }
+      out.push({ fullText: segText, runs: segRuns });
+    };
+
+    while ((m = breakRe.exec(raw)) !== null) {
+      pushSegment(segStart, m.index);
+      segStart = m.index + m[0].length;
+    }
+    pushSegment(segStart, raw.length);
+
+    return out;
+  }
+
+  function parseStructuredItems(rawItems, fileName, sourceType, externalAnswerMap) {
+    const items = [];
+    for (const it of rawItems || []) {
+      for (const sub of splitItemOnSoftBreaks(it)) {
+        items.push(sub);
+      }
+    }
+
     const questions = [];
     const answerKeyMap = new Map(externalAnswerMap);
 

@@ -1622,6 +1622,26 @@ h1, h2, h3, h4 {
   box-shadow: 0 10px 28px rgba(79, 70, 229, 0.22);
 }
 
+.history-spotlight-card {
+  background: linear-gradient(135deg, #eef2ff 0%, #f0fdfa 100%);
+  border: 1.5px solid #c7d2fe;
+  border-radius: var(--radius);
+  padding: 18px 22px;
+  margin-bottom: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.08);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.history-spotlight-card:hover {
+  border-color: #a5b4fc;
+  box-shadow: 0 10px 24px rgba(79, 70, 229, 0.13);
+}
+
 .upload-compact-card {
   background: var(--surface);
   border: 1px solid var(--border);
