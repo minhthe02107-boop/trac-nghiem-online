@@ -48,7 +48,7 @@
 
     isUserAllowedToLogin(user) {
       if (!user || user.role === 'system') return false;
-      return user.role === 'admin' || user.role === 'coadmin' || user.status === 'approved' || user.status === 'approved_nopub';
+      return user.role === 'admin' || user.role === 'coadmin' || String(user.status || '').startsWith('approved');
     },
 
     canUserPublish(user) {
@@ -57,7 +57,54 @@
 
     canUserDirectPublish(user) {
       if (!user || user.role === 'system') return false;
-      return user.role === 'admin' || user.role === 'coadmin' || user.status === 'approved';
+      const st = String(user.status || '');
+      return user.role === 'admin' || user.role === 'coadmin' || st === 'approved' || st === 'approved+docs';
+    },
+
+    hasUserDocPermission(user) {
+      if (!user || user.role === 'system') return false;
+      if (user.role === 'admin' || user.role === 'coadmin') return true;
+      return String(user.status || '').includes('+docs');
+    },
+
+    buildUserStatus(canDirectPub, canDocs) {
+      const base = canDirectPub ? 'approved' : 'approved_nopub';
+      return canDocs ? `${base}+docs` : base;
+    },
+
+    async getAllowPublicDocs() {
+      try {
+        const rows = await request('app_users?username=eq.__sys_docs_public__&select=id,status');
+        if (rows && rows[0]) {
+          return rows[0].status === 'allow_public_docs:1';
+        }
+      } catch {
+        // default false
+      }
+      return false;
+    },
+
+    async setAllowPublicDocs(enabled) {
+      const val = enabled ? 'allow_public_docs:1' : 'allow_public_docs:0';
+      const rows = await request('app_users?username=eq.__sys_docs_public__&select=id');
+      if (rows && rows[0]) {
+        return request(`app_users?id=eq.${encodeURIComponent(rows[0].id)}`, {
+          method: 'PATCH',
+          headers: { Prefer: 'return=representation' },
+          body: JSON.stringify({ status: val }),
+        });
+      }
+      return request('app_users', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({
+          username: '__sys_docs_public__',
+          display_name: 'Public Docs Setting',
+          password_hash: 'locked_system_row',
+          role: 'system',
+          status: val,
+        }),
+      });
     },
 
     async getRequireAccountApproval() {
@@ -97,7 +144,7 @@
 
     async registerUser(username, password, displayName) {
       const cleanUser = username.trim().toLowerCase();
-      if (cleanUser === '__sys_settings__' || !/^[a-z0-9_.-]{3,30}$/.test(cleanUser)) {
+      if (cleanUser.startsWith('__sys_') || cleanUser.startsWith('__doc_') || !/^[a-z0-9_.-]{3,30}$/.test(cleanUser)) {
         throw new Error('Tên tài khoản đăng nhập phải viết liền không dấu, không khoảng trắng (3–30 ký tự: a-z, 0-9, _, -, .).');
       }
       const cleanDisplay = (displayName || '').normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -129,7 +176,7 @@
 
     async loginUser(username, password) {
       const cleanUser = username.trim().toLowerCase();
-      if (cleanUser === '__sys_settings__' || !/^[a-z0-9_.-]{3,30}$/.test(cleanUser)) {
+      if (cleanUser.startsWith('__sys_') || cleanUser.startsWith('__doc_') || !/^[a-z0-9_.-]{3,30}$/.test(cleanUser)) {
         throw new Error('Tên tài khoản đăng nhập không hợp lệ (chỉ gồm chữ thường không dấu, số, _, -, .).');
       }
       const password_hash = await sha256(password);
@@ -280,6 +327,123 @@
 
     async deleteUserUpload(uploadId) {
       return request(`user_uploads?id=eq.${encodeURIComponent(uploadId)}`, {
+        method: 'DELETE',
+      });
+    },
+
+    // ===== STUDY MATERIALS (TÀI LIỆU HỌC TẬP) =====
+    async listDocFolders() {
+      const rows = await request(
+        'user_uploads?username=eq.__doc_folder__&select=id,file_name,questions,created_at&order=created_at.desc'
+      );
+      return (rows || []).map((r) => {
+        const meta = Array.isArray(r.questions) ? r.questions[0] || {} : r.questions || {};
+        return {
+          id: String(r.id),
+          title: r.file_name || 'Mục tài liệu',
+          description: meta.description || '',
+          icon: meta.icon || '📁',
+          created_by: meta.created_by || '',
+          created_by_name: meta.created_by_name || meta.created_by || '',
+          created_at: r.created_at,
+        };
+      });
+    },
+
+    async createDocFolder({ title, description, icon, created_by, created_by_name }) {
+      const rows = await request('user_uploads', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({
+          username: '__doc_folder__',
+          file_name: title.trim(),
+          source_type: 'doc_folder',
+          question_count: 0,
+          questions: [
+            {
+              description: (description || '').trim(),
+              icon: icon || '📁',
+              created_by: created_by || '',
+              created_by_name: created_by_name || created_by || '',
+            },
+          ],
+        }),
+      });
+      return rows && rows[0] ? rows[0] : null;
+    },
+
+    async deleteDocFolder(folderId) {
+      // Delete all files inside this folder first, then delete the folder
+      await request(
+        `user_uploads?username=eq.__doc_file__&source_type=eq.${encodeURIComponent(String(folderId))}`,
+        { method: 'DELETE' }
+      );
+      return request(`user_uploads?id=eq.${encodeURIComponent(String(folderId))}`, {
+        method: 'DELETE',
+      });
+    },
+
+    async listDocFileCounts() {
+      const rows = await request('user_uploads?username=eq.__doc_file__&select=id,source_type');
+      const counts = new Map();
+      let total = 0;
+      (rows || []).forEach((r) => {
+        const fid = String(r.source_type || '');
+        counts.set(fid, (counts.get(fid) || 0) + 1);
+        total++;
+      });
+      return { counts, total };
+    },
+
+    async listDocFilesInFolder(folderId) {
+      const rows = await request(
+        `user_uploads?username=eq.__doc_file__&source_type=eq.${encodeURIComponent(String(folderId))}&select=id,file_name,question_count,questions,created_at&order=created_at.desc`
+      );
+      return (rows || []).map((r) => {
+        const payload = Array.isArray(r.questions) ? r.questions[0] || {} : r.questions || {};
+        return {
+          id: String(r.id),
+          folderId: String(folderId),
+          fileName: r.file_name || 'tai-lieu',
+          size: Number(payload.size || r.question_count || 0),
+          mimeType: payload.mimeType || '',
+          note: payload.note || '',
+          uploaded_by: payload.uploaded_by || '',
+          uploaded_by_name: payload.uploaded_by_name || payload.uploaded_by || '',
+          dataUrl: payload.dataUrl || '',
+          externalUrl: payload.externalUrl || '',
+          created_at: r.created_at,
+        };
+      });
+    },
+
+    async uploadDocFile({ folderId, fileName, mimeType, size, note, uploaded_by, uploaded_by_name, dataUrl, externalUrl }) {
+      const rows = await request('user_uploads', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({
+          username: '__doc_file__',
+          file_name: fileName.trim(),
+          source_type: String(folderId),
+          question_count: Math.max(0, Math.round(Number(size) || 0)),
+          questions: [
+            {
+              mimeType: mimeType || '',
+              size: Math.max(0, Math.round(Number(size) || 0)),
+              note: (note || '').trim(),
+              uploaded_by: uploaded_by || '',
+              uploaded_by_name: uploaded_by_name || uploaded_by || '',
+              dataUrl: dataUrl || '',
+              externalUrl: externalUrl || '',
+            },
+          ],
+        }),
+      });
+      return rows && rows[0] ? rows[0] : null;
+    },
+
+    async deleteDocFile(fileId) {
+      return request(`user_uploads?id=eq.${encodeURIComponent(String(fileId))}`, {
         method: 'DELETE',
       });
     },

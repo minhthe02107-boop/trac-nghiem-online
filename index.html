@@ -4,18 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Trắc Nghiệm Linh Hoạt — Tự Động Nhận Diện Đáp Án</title>
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=6" />
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" defer></script>
-  <script src="supabase-client.js?v=8" defer></script>
+  <script src="supabase-client.js?v=9" defer></script>
   <script src="avatar-art.js?v=3" defer></script>
   <script src="avatar-art-hair.js?v=3" defer></script>
   <script src="avatar-art-outfit.js?v=3" defer></script>
   <script src="avatar-art-extra.js?v=3" defer></script>
   <script src="avatar.js?v=5" defer></script>
   <script src="parser.js?v=7" defer></script>
-  <script src="app.js?v=28" defer></script>
+  <script src="docs.js?v=1" defer></script>
+  <script src="app.js?v=29" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -75,6 +76,23 @@
               <button type="button" id="btn-clear-wrong-bank" class="btn btn-ghost btn-sm">🗑 Xóa danh sách</button>
             </div>
           </div>
+        </div>
+
+        <!-- STUDY MATERIALS SPOTLIGHT CARD -->
+        <div id="docs-spotlight-card" class="docs-spotlight-card">
+          <div>
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+              <span class="badge badge-success">TÀI LIỆU HỌC TẬP</span>
+              <span id="docs-count-badge" class="badge badge-info">0 mục • 0 tài liệu</span>
+            </div>
+            <h2 style="margin:0 0 4px; font-size:19px; color:#0f172a;">📂 Kho Tài liệu học tập theo từng mục</h2>
+            <p class="muted small" style="margin:0;">
+              Xem và tải giáo trình, slide, đề cương được sắp xếp gọn gàng theo từng mục môn học.
+            </p>
+          </div>
+          <button type="button" id="btn-open-docs" class="btn btn-primary" style="background:#059669; border-color:#059669; flex-shrink:0;">
+            📂 Mở Tài liệu học tập →
+          </button>
         </div>
 
         <!-- HISTORY SPOTLIGHT CARD (SUBTLE HIGHLIGHT) -->
@@ -283,6 +301,122 @@ D. Hải Phòng</pre>
       </div>
     </section>
 
+    <!-- VIEW 1D: STUDY MATERIALS (TÀI LIỆU HỌC TẬP) -->
+    <section id="view-docs" class="view hidden">
+      <div class="config-card">
+        <div class="section-head">
+          <div>
+            <h2>📂 Tài liệu học tập</h2>
+            <div style="margin-top:6px;">
+              <span id="docs-permission-badge" class="badge badge-info">Đang kiểm tra quyền...</span>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btn-refresh-docs" class="btn btn-outline btn-sm">↻ Tải lại</button>
+            <button type="button" id="btn-back-from-docs" class="btn btn-secondary btn-sm">← Quay lại trang chính</button>
+          </div>
+        </div>
+
+        <!-- Admin quick toggle bar -->
+        <div id="docs-admin-bar" class="docs-admin-bar hidden">
+          <label class="checkbox-row" style="margin:0;">
+            <input type="checkbox" id="toggle-public-docs-inline" />
+            <span><strong>🌐 Cho phép mọi thành viên tự thêm mục &amp; đẩy file vào các mục</strong></span>
+          </label>
+          <span class="muted small">(Khi tắt: chỉ Admin, Co-Admin &amp; người được cấp quyền)</span>
+        </div>
+
+        <div id="docs-status-msg" class="alert hidden" style="margin-bottom:12px;"></div>
+
+        <!-- PANEL 1: FOLDERS LIST -->
+        <div id="docs-folders-panel">
+          <div style="display:flex; gap:10px; align-items:center; margin-bottom:14px; flex-wrap:wrap;">
+            <input type="search" id="docs-search-input" name="docs_folder_filter" class="text-input" style="flex:1; min-width:200px;" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" placeholder="🔍 Tìm kiếm mục tài liệu..." />
+            <button type="button" id="btn-toggle-create-folder" class="btn btn-primary btn-sm hidden">
+              ➕ Tạo mục mới
+            </button>
+          </div>
+
+          <div id="docs-create-folder-box" class="docs-upload-box hidden">
+            <form id="docs-create-folder-form" style="display:flex; flex-direction:column; gap:10px;">
+              <div style="font-weight:700; font-size:14px;">📁 Tạo mục tài liệu mới</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <select id="docs-folder-icon-select" class="text-input" style="width:90px;">
+                  <option value="📁">📁</option>
+                  <option value="📚">📚</option>
+                  <option value="⚖️">⚖️</option>
+                  <option value="💻">💻</option>
+                  <option value="📝">📝</option>
+                  <option value="🎓">🎓</option>
+                  <option value="🔬">🔬</option>
+                  <option value="🌐">🌐</option>
+                </select>
+                <input type="text" id="docs-folder-title-input" class="text-input" style="flex:1; min-width:200px;" placeholder="Tên mục (VD: Luật Hình sự, Kinh tế chính trị...)" required />
+              </div>
+              <input type="text" id="docs-folder-desc-input" class="text-input" placeholder="Mô tả ngắn gọn về mục này (không bắt buộc)" />
+              <div style="display:flex; gap:8px; justify-content:flex-end;">
+                <button type="button" id="btn-cancel-create-folder" class="btn btn-outline btn-sm">Hủy</button>
+                <button type="submit" id="btn-submit-create-folder" class="btn btn-primary btn-sm">✓ Tạo mục</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="docs-folders-grid" class="docs-folder-grid">
+            <div class="muted small">Đang tải danh sách mục tài liệu...</div>
+          </div>
+        </div>
+
+        <!-- PANEL 2: FILES INSIDE SELECTED FOLDER -->
+        <div id="docs-files-panel" class="hidden">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:14px; padding-bottom:12px; border-bottom:1px solid var(--border);">
+            <div>
+              <button type="button" id="btn-docs-back-folders" class="btn btn-outline btn-sm" style="margin-bottom:8px;">
+                ← Tất cả các mục
+              </button>
+              <h3 id="docs-active-folder-title" style="margin:0 0 2px; font-size:19px;">📁 Tên mục</h3>
+              <p id="docs-active-folder-desc" class="muted small" style="margin:0;"></p>
+            </div>
+            <button type="button" id="btn-delete-active-folder" class="btn btn-outline btn-sm hidden" style="color:var(--danger); border-color:#fecaca;">
+              🗑 Xóa mục này
+            </button>
+          </div>
+
+          <div id="docs-upload-box" class="docs-upload-box hidden">
+            <form id="docs-upload-form" style="display:flex; flex-direction:column; gap:10px;">
+              <div style="font-weight:700; font-size:14px;">📤 Đẩy file tài liệu vào mục này</div>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px;">
+                <div>
+                  <label class="config-label" for="docs-file-input" style="font-size:12px;">Chọn file từ máy (PDF, Word, Slide, ảnh... tối đa 10 MB)</label>
+                  <input type="file" id="docs-file-input" class="text-input" style="padding:6px;" />
+                </div>
+                <div>
+                  <label class="config-label" for="docs-link-input" style="font-size:12px;">Hoặc dán link tài liệu (Google Drive / OneDrive / PDF)</label>
+                  <input type="url" id="docs-link-input" class="text-input" placeholder="https://drive.google.com/..." />
+                </div>
+              </div>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px;">
+                <input type="text" id="docs-link-name-input" class="text-input" placeholder="Tên hiển thị tài liệu (để trống sẽ lấy tên file gốc)" />
+                <input type="text" id="docs-file-note-input" class="text-input" placeholder="Ghi chú ngắn (VD: Slide chương 1–3, bản cập nhật 2026)" />
+              </div>
+              <div style="display:flex; justify-content:flex-end;">
+                <button type="submit" id="btn-submit-upload-doc" class="btn btn-primary btn-sm">
+                  📤 Đẩy tài liệu vào mục này
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div style="margin-bottom:12px;">
+            <input type="search" id="docs-file-search-input" name="docs_file_filter" class="text-input" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" placeholder="🔍 Tìm tên file hoặc ghi chú trong mục này..." />
+          </div>
+
+          <div id="docs-files-list" class="shared-list">
+            <div class="muted small">Đang tải danh sách tài liệu...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- VIEW 2: QUIZ TAKING -->
     <section id="view-quiz" class="view hidden">
       <div class="quiz-toolbar">
@@ -487,10 +621,14 @@ D. Hải Phòng</pre>
       <div class="modal-body">
         <div class="admin-toolbox" style="background:var(--bg,#f8fafc); border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin-bottom:16px; display:flex; flex-direction:column; gap:10px;">
           <div style="font-weight:700; font-size:13.5px;">🧰 Ô công cụ nhanh cho Admin</div>
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+          <div style="display:flex; flex-direction:column; gap:8px;">
             <label class="checkbox-row" style="margin:0;">
               <input type="checkbox" id="toggle-require-approval" checked />
               <span>🔐 Bật duyệt tài khoản mới (tắt để tự động vào web ngay)</span>
+            </label>
+            <label class="checkbox-row" style="margin:0;">
+              <input type="checkbox" id="toggle-allow-public-docs" />
+              <span>📂 Cho phép mọi thành viên tự thêm mục &amp; đẩy file tài liệu học tập</span>
             </label>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">

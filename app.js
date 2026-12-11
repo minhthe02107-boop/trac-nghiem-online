@@ -168,7 +168,7 @@
   const $ = (id) => document.getElementById(id);
 
   function showView(viewId) {
-    ['view-setup', 'view-library', 'view-history', 'view-quiz', 'view-review'].forEach((id) => {
+    ['view-setup', 'view-library', 'view-history', 'view-docs', 'view-quiz', 'view-review'].forEach((id) => {
       $(id).classList.toggle('hidden', id !== viewId);
       $(id).classList.toggle('active', id === viewId);
     });
@@ -1598,6 +1598,15 @@
     });
     actions.appendChild(libBtn);
 
+    const docsBtn = document.createElement('button');
+    docsBtn.type = 'button';
+    docsBtn.className = 'btn btn-outline btn-sm';
+    docsBtn.textContent = '📂 Tài liệu';
+    docsBtn.addEventListener('click', () => {
+      if (window.QuizDocs) window.QuizDocs.openDocsView();
+    });
+    actions.appendChild(docsBtn);
+
     const histBtn = document.createElement('button');
     histBtn.type = 'button';
     histBtn.className = 'btn btn-outline btn-sm';
@@ -1645,6 +1654,7 @@
       loadUserUploads();
       loadHistory();
       renderWrongReviewCard();
+      if (window.QuizDocs) window.QuizDocs.refreshSummary();
     } else {
       state.userUploads = [];
       state.historyAttempts = [];
@@ -1756,14 +1766,21 @@
     listEl.innerHTML = '<div class="muted small">Đang tải danh sách tài khoản...</div>';
     if (quizListEl) quizListEl.innerHTML = '<div class="muted small">Đang tải bài trắc nghiệm chờ duyệt...</div>';
     try {
-      const [users, allQuizzes, requireApproval] = await Promise.all([
+      const [users, allQuizzes, requireApproval, allowPublicDocs] = await Promise.all([
         window.QuizDB.listUsers(),
         window.QuizDB.listQuizzes(),
         window.QuizDB.getRequireAccountApproval(),
+        window.QuizDB.getAllowPublicDocs(),
       ]);
 
       if ($('toggle-require-approval')) {
         $('toggle-require-approval').checked = Boolean(requireApproval);
+      }
+      if ($('toggle-allow-public-docs')) {
+        $('toggle-allow-public-docs').checked = Boolean(allowPublicDocs);
+      }
+      if (window.QuizDocs) {
+        window.QuizDocs.setAllowPublicDocsState(Boolean(allowPublicDocs));
       }
 
       const visibleUsers = (users || []).filter((u) => u.role !== 'system');
@@ -1815,14 +1832,16 @@
           row.className = 'admin-user-row';
           const isCoAdmin = u.role === 'coadmin';
           const isPending = u.status === 'pending';
-          const canPub = u.status === 'approved' || isCoAdmin;
+          const canPub = window.QuizDB.canUserDirectPublish(u);
+          const canDocs = window.QuizDB.hasUserDocPermission(u);
+          const docBadge = !isCoAdmin && !isPending && canDocs ? ' <span class="badge badge-info">📂 Đẩy tài liệu</span>' : '';
           const stBadge = isCoAdmin
             ? '<span class="badge badge-info">⭐ Co-Admin</span>'
             : isPending
               ? '<span class="badge badge-warning">Chờ duyệt</span>'
               : canPub
-                ? '<span class="badge badge-success">Đã duyệt · Tự do đăng bài</span>'
-                : '<span class="badge badge-warning">Đã duyệt · Đăng bài cần duyệt</span>';
+                ? `<span class="badge badge-success">Đã duyệt · Tự do đăng bài</span>${docBadge}`
+                : `<span class="badge badge-warning">Đã duyệt · Đăng bài cần duyệt</span>${docBadge}`;
 
           const displayTitle = u.display_name && u.display_name !== u.username
             ? `<strong>${escapeHtml(u.display_name)}</strong> <span class="muted small">(@${escapeHtml(u.username)})</span>`
@@ -1837,6 +1856,7 @@
             <div class="shared-item-actions" style="flex-wrap:wrap; justify-content:flex-end;">
               ${isPending ? '<button type="button" class="btn btn-primary btn-sm btn-approve">✓ Duyệt vào web</button>' : ''}
               ${!isPending && !isCoAdmin ? `<button type="button" class="btn btn-outline btn-sm btn-toggle-pub">${canPub ? '🔒 Tắt tự do đăng bài' : '🌐 Cấp tự do đăng bài'}</button>` : ''}
+              ${!isPending && !isCoAdmin ? `<button type="button" class="btn btn-outline btn-sm btn-toggle-docs">${canDocs ? '🔒 Tắt quyền tài liệu' : '📂 Cấp quyền tài liệu'}</button>` : ''}
               ${!isPending && !isSelf ? `<button type="button" class="btn btn-secondary btn-sm btn-toggle-coadmin">${isCoAdmin ? '⬇ Hủy Co-Admin' : '⭐ Cấp Co-Admin'}</button>` : ''}
               ${!isSelf ? `<button type="button" class="btn btn-outline btn-sm btn-reject">${isPending ? '✕ Từ chối (Xóa)' : '🗑 Xóa'}</button>` : ''}
             </div>
@@ -1854,12 +1874,26 @@
           const pubBtn = row.querySelector('.btn-toggle-pub');
           if (pubBtn) {
             pubBtn.addEventListener('click', async () => {
-              const nextStatus = canPub ? 'approved_nopub' : 'approved';
+              const nextStatus = window.QuizDB.buildUserStatus(!canPub, canDocs);
               await window.QuizDB.updateUserStatus(u.id, nextStatus);
               showAdminToolStatus(
                 canPub
                   ? `🔒 Đã tắt quyền tự do đăng bài của @${u.username} (đăng bài sẽ cần Admin duyệt).`
                   : `🌐 Đã cấp quyền tự do đăng bài thẳng lên kho cho @${u.username}.`
+              );
+              openAdminModal();
+            });
+          }
+
+          const docsPermBtn = row.querySelector('.btn-toggle-docs');
+          if (docsPermBtn) {
+            docsPermBtn.addEventListener('click', async () => {
+              const nextStatus = window.QuizDB.buildUserStatus(canPub, !canDocs);
+              await window.QuizDB.updateUserStatus(u.id, nextStatus);
+              showAdminToolStatus(
+                canDocs
+                  ? `🔒 Đã thu hồi quyền thêm mục & đẩy tài liệu của @${u.username}.`
+                  : `📂 Đã cấp quyền thêm mục & đẩy tài liệu học tập cho @${u.username}.`
               );
               openAdminModal();
             });
@@ -2061,6 +2095,25 @@
           );
         } catch (err) {
           showAdminToolStatus(`Lỗi cập nhật cài đặt: ${err.message}`, true);
+        }
+      });
+    }
+
+    if ($('toggle-allow-public-docs')) {
+      $('toggle-allow-public-docs').addEventListener('change', async (e) => {
+        if (!window.QuizDB?.isAdminLike(state.currentUser)) return;
+        const enabled = Boolean(e.target.checked);
+        try {
+          await window.QuizDB.setAllowPublicDocs(enabled);
+          if (window.QuizDocs) window.QuizDocs.setAllowPublicDocsState(enabled);
+          showAdminToolStatus(
+            enabled
+              ? '📂 Đã BẬT: Mọi thành viên đều có thể tự thêm mục & đẩy file vào Tài liệu học tập.'
+              : '🔒 Đã TẮT: Chỉ Admin, Co-Admin và người được cấp quyền mới được thêm mục & đẩy tài liệu.'
+          );
+        } catch (err) {
+          showAdminToolStatus(`Lỗi cập nhật cài đặt tài liệu: ${err.message}`, true);
+          e.target.checked = !enabled;
         }
       });
     }
@@ -3065,6 +3118,12 @@
   initReviewControls();
   initInspectModal();
   initWrongPracticeModal();
+  if (window.QuizDocs) {
+    window.QuizDocs.init({
+      getCurrentUser: () => state.currentUser,
+      showView,
+    });
+  }
   initAvatarCustomizer();
   initGeminiDrawer();
   initAuthAndCommunity();
