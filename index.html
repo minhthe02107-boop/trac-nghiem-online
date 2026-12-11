@@ -15,7 +15,7 @@
   <script src="avatar-art-extra.js?v=3" defer></script>
   <script src="avatar.js?v=5" defer></script>
   <script src="parser.js?v=7" defer></script>
-  <script src="app.js?v=27" defer></script>
+  <script src="app.js?v=28" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -629,6 +629,44 @@ D. Hải Phòng</pre>
       </div>
       <div class="modal-footer">
         <button type="button" id="btn-save-avatar" class="btn btn-primary">Lưu Avatar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: WRONG QUESTIONS PRACTICE OPTIONS -->
+  <div id="modal-wrong-practice" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-wrong-practice-title">
+    <div class="modal-backdrop" id="modal-wrong-practice-backdrop"></div>
+    <div class="modal-dialog" style="max-width:460px;">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-wrong-practice-title">🔁 Tùy chọn ôn tập câu làm sai</h3>
+          <p class="muted small" id="modal-wrong-practice-sub">Chọn chế độ đảo câu hỏi &amp; đáp án trước khi bắt đầu.</p>
+        </div>
+        <button type="button" id="btn-close-wrong-practice" class="btn btn-ghost">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:14px;">
+        <label class="checkbox-row" style="padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:#f8fafc;">
+          <input type="checkbox" id="opt-wrong-shuffle-q" checked />
+          <span><strong>🔀 Đảo thứ tự câu hỏi</strong> <span class="muted small">(giữ liền kề các câu cùng tình huống)</span></span>
+        </label>
+        <label class="checkbox-row" style="padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:#f8fafc;">
+          <input type="checkbox" id="opt-wrong-shuffle-o" checked />
+          <span><strong>🔀 Đảo thứ tự đáp án</strong> <span class="muted small">(A / B / C / D ngẫu nhiên)</span></span>
+        </label>
+        <div>
+          <div class="config-label" style="margin-bottom:6px;">Số câu hiển thị trong 1 trang:</div>
+          <div class="preset-pills" id="wrong-page-size-pills">
+            <button type="button" class="pill-btn active" data-wrong-page-size="1">1 câu</button>
+            <button type="button" class="pill-btn" data-wrong-page-size="2">2 câu</button>
+            <button type="button" class="pill-btn" data-wrong-page-size="3">3 câu</button>
+            <button type="button" class="pill-btn" data-wrong-page-size="4">4 câu</button>
+            <button type="button" class="pill-btn" data-wrong-page-size="5">5 câu</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" id="btn-cancel-wrong-practice" class="btn btn-outline">Hủy</button>
+        <button type="button" id="btn-confirm-wrong-practice" class="btn btn-warning">▶ Bắt đầu ôn tập</button>
       </div>
     </div>
   </div>

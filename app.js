@@ -1119,9 +1119,8 @@
         .filter((q, i) => state.answers[i] !== null && q.correctIndex !== null && state.answers[i] !== q.correctIndex)
         .map((q) => ({ ...q, options: [...q.options] }));
       if (wrongQuestions.length > 0) {
-        beginSession(wrongQuestions, {
+        openWrongPracticeModal(wrongQuestions, {
           title: `Ôn câu sai: ${state.sessionTitle || 'Bài trắc nghiệm'}`,
-          isWrongPractice: true,
         });
       }
     });
@@ -1433,12 +1432,10 @@
       const retryWrongBtn = row.querySelector('.btn-retry-wrong-item');
       if (retryWrongBtn) {
         retryWrongBtn.addEventListener('click', () => {
-          beginSession(
+          openWrongPracticeModal(
             wrongList.map((q) => ({ ...q, options: [...q.options] })),
             {
               title: `Ôn câu sai: ${item.quiz_title}`,
-              isWrongPractice: true,
-              instantFeedback: true,
             }
           );
         });
@@ -1990,12 +1987,10 @@
         };
         state.instantFeedback = true;
         if ($('opt-instant-feedback')) $('opt-instant-feedback').checked = true;
-        beginSession(
+        openWrongPracticeModal(
           wrongList.map((q) => ({ ...q, options: [...q.options] })),
           {
             title: `Ôn tập câu làm sai (${wrongList.length} câu)`,
-            isWrongPractice: true,
-            instantFeedback: true,
           }
         );
       });
@@ -2966,10 +2961,110 @@
   }
 
   initUploadHandlers();
+  let pendingWrongPractice = null;
+  let wrongPracticePageSize = 1;
+
+  function openWrongPracticeModal(questions, metaInfo = {}) {
+    if (!Array.isArray(questions) || questions.length === 0) return;
+    pendingWrongPractice = {
+      questions: questions.map((q) => ({ ...q, options: [...(q.options || [])] })),
+      title: metaInfo.title || `Ôn tập câu làm sai (${questions.length} câu)`,
+    };
+    const modal = $('modal-wrong-practice');
+    if (!modal) {
+      beginSession(pendingWrongPractice.questions, {
+        title: pendingWrongPractice.title,
+        isWrongPractice: true,
+        instantFeedback: true,
+      });
+      return;
+    }
+
+    const savedShuffleQ = localStorage.getItem('quiz_wrong_shuffle_q');
+    const savedShuffleO = localStorage.getItem('quiz_wrong_shuffle_o');
+    if ($('opt-wrong-shuffle-q')) {
+      $('opt-wrong-shuffle-q').checked = savedShuffleQ === null ? true : savedShuffleQ === '1';
+    }
+    if ($('opt-wrong-shuffle-o')) {
+      $('opt-wrong-shuffle-o').checked = savedShuffleO === null ? true : savedShuffleO === '1';
+    }
+
+    wrongPracticePageSize = Math.max(1, Math.min(5, Number(state.pageSize) || 1));
+    document.querySelectorAll('#wrong-page-size-pills [data-wrong-page-size]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.wrongPageSize) === wrongPracticePageSize);
+    });
+
+    if ($('modal-wrong-practice-title')) {
+      $('modal-wrong-practice-title').textContent = `🔁 Ôn lại ${questions.length} câu làm sai`;
+    }
+    if ($('modal-wrong-practice-sub')) {
+      $('modal-wrong-practice-sub').textContent = pendingWrongPractice.title;
+    }
+
+    modal.classList.remove('hidden');
+  }
+
+  function initWrongPracticeModal() {
+    const modal = $('modal-wrong-practice');
+    if (!modal) return;
+    const close = () => {
+      modal.classList.add('hidden');
+      pendingWrongPractice = null;
+    };
+
+    $('btn-close-wrong-practice')?.addEventListener('click', close);
+    $('btn-cancel-wrong-practice')?.addEventListener('click', close);
+    $('modal-wrong-practice-backdrop')?.addEventListener('click', close);
+
+    document.querySelectorAll('#wrong-page-size-pills [data-wrong-page-size]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        wrongPracticePageSize = Math.max(1, Math.min(5, Number(btn.dataset.wrongPageSize) || 1));
+        document.querySelectorAll('#wrong-page-size-pills [data-wrong-page-size]').forEach((b) => {
+          b.classList.toggle('active', Number(b.dataset.wrongPageSize) === wrongPracticePageSize);
+        });
+      });
+    });
+
+    $('btn-confirm-wrong-practice')?.addEventListener('click', () => {
+      if (!pendingWrongPractice) return;
+      const shuffleQ = Boolean($('opt-wrong-shuffle-q')?.checked);
+      const shuffleO = Boolean($('opt-wrong-shuffle-o')?.checked);
+      localStorage.setItem('quiz_wrong_shuffle_q', shuffleQ ? '1' : '0');
+      localStorage.setItem('quiz_wrong_shuffle_o', shuffleO ? '1' : '0');
+
+      let pool = pendingWrongPractice.questions.map((q) => ({ ...q, options: [...(q.options || [])] }));
+      if (shuffleQ) {
+        const units = shuffleArray(groupQuestionsIntoUnits(pool));
+        pool = units.flat();
+      }
+      if (shuffleO) {
+        pool = pool.map((q) => {
+          const indexed = q.options.map((opt, idx) => ({ opt, isCorrect: idx === q.correctIndex }));
+          const shuffled = shuffleArray(indexed);
+          return {
+            ...q,
+            options: shuffled.map((x) => x.opt),
+            correctIndex: q.correctIndex !== null ? shuffled.findIndex((x) => x.isCorrect) : null,
+          };
+        });
+      }
+
+      const title = pendingWrongPractice.title;
+      close();
+      beginSession(pool, {
+        title,
+        isWrongPractice: true,
+        instantFeedback: true,
+        pageSize: wrongPracticePageSize,
+      });
+    });
+  }
+
   initConfigControls();
   initQuizControls();
   initReviewControls();
   initInspectModal();
+  initWrongPracticeModal();
   initAvatarCustomizer();
   initGeminiDrawer();
   initAuthAndCommunity();
