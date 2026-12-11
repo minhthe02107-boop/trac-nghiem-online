@@ -1746,6 +1746,55 @@ h1, h2, h3, h4 {
   flex-wrap: wrap;
 }
 
+.doc-viewer-dialog {
+  max-width: 920px;
+  width: 96vw;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.doc-viewer-body {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: #e2e8f0;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  min-height: 300px;
+}
+
+.doc-viewer-page-wrap {
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+  overflow: hidden;
+  max-width: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.doc-viewer-page-wrap canvas {
+  display: block;
+  max-width: 100%;
+  height: auto !important;
+}
+
+.doc-viewer-page-label {
+  font-size: 11px;
+  color: #64748b;
+  padding: 4px 10px;
+  background: #f8fafc;
+  width: 100%;
+  text-align: center;
+  border-top: 1px solid #e2e8f0;
+}
+
 .upload-compact-card {
   background: var(--surface);
   border: 1px solid var(--border);

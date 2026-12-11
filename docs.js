@@ -261,7 +261,9 @@
     }
   }
 
-  function dataUrlToBlob(dataUrl) {
+  let currentViewerFile = null;
+
+  function dataUrlToBytes(dataUrl) {
     const parts = String(dataUrl || '').split(',');
     if (parts.length < 2) return null;
     const mimeMatch = parts[0].match(/:(.*?);/);
@@ -270,7 +272,154 @@
     let n = bstr.length;
     const u8 = new Uint8Array(n);
     while (n--) u8[n] = bstr.charCodeAt(n);
-    return new Blob([u8], { type: mime });
+    return { bytes: u8, mime };
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    const parsed = dataUrlToBytes(dataUrl);
+    if (!parsed) return null;
+    return new Blob([parsed.bytes], { type: parsed.mime });
+  }
+
+  function isInAppBrowser() {
+    const ua = navigator.userAgent || '';
+    return /FBAN|FBAV|Messenger|Instagram|Zalo|Line\/|MicroMessenger|wv\)/i.test(ua);
+  }
+
+  async function downloadDocFile(file) {
+    if (!file) return;
+    if (file.externalUrl && !file.dataUrl) {
+      window.open(file.externalUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const blob = dataUrlToBlob(file.dataUrl);
+    if (!blob) return;
+    const safeName = file.fileName || 'tai-lieu';
+
+    // On iOS / Messenger / Zalo in-app browsers, <a download> on blob: is blocked — try native Share Sheet first
+    if (isInAppBrowser() && typeof navigator.share === 'function' && typeof File === 'function') {
+      try {
+        const f = new File([blob], safeName, { type: blob.type || 'application/octet-stream' });
+        if (!navigator.canShare || navigator.canShare({ files: [f] })) {
+          await navigator.share({ files: [f], title: safeName });
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = safeName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
+
+    if (isInAppBrowser()) {
+      setStatus('💡 Nếu trình duyệt trong Messenger/Zalo chặn tải file, hãy bấm nút ↗ (góc dưới) chọn "Mở bằng Safari / Chrome" hoặc bấm "👁 Xem" để đọc trực tiếp ngay tại đây!');
+    }
+  }
+
+  async function openDocViewerModal(file) {
+    const modal = $('modal-doc-viewer');
+    const bodyEl = $('doc-viewer-body');
+    const titleEl = $('doc-viewer-title');
+    const metaEl = $('doc-viewer-meta');
+    if (!modal || !bodyEl) return;
+
+    currentViewerFile = file;
+    if (titleEl) titleEl.textContent = `${getFileIcon(file.fileName, file.mimeType, false)} ${file.fileName}`;
+    if (metaEl) metaEl.textContent = `${formatBytes(file.size)} • 👤 ${file.uploaded_by_name || 'Thành viên'}`;
+    bodyEl.innerHTML = '<div class="muted small" style="padding:24px; text-align:center;">⏳ Đang mở tài liệu...</div>';
+    modal.classList.remove('hidden');
+
+    const isPdf =
+      /pdf/i.test(file.mimeType || '') ||
+      /\.pdf$/i.test(file.fileName || '') ||
+      /^data:application\/pdf/i.test(file.dataUrl || '');
+    const isImg =
+      /^image\//i.test(file.mimeType || '') ||
+      /\.(png|jpg|jpeg|webp|gif|svg)$/i.test(file.fileName || '') ||
+      /^data:image\//i.test(file.dataUrl || '');
+    const isTxt =
+      /^text\//i.test(file.mimeType || '') ||
+      /\.(txt|md|csv|json)$/i.test(file.fileName || '');
+
+    try {
+      if (isImg) {
+        bodyEl.innerHTML = `
+          <div class="doc-viewer-page-wrap" style="padding:8px;">
+            <img src="${file.dataUrl}" alt="${escapeHtml(file.fileName)}" style="max-width:100%; height:auto; border-radius:6px;" />
+          </div>
+        `;
+        return;
+      }
+
+      if (isTxt) {
+        const parsed = dataUrlToBytes(file.dataUrl);
+        const text = parsed ? new TextDecoder('utf-8').decode(parsed.bytes) : '';
+        const pre = document.createElement('pre');
+        pre.style.cssText = 'white-space:pre-wrap; word-break:break-word; background:#fff; padding:16px; border-radius:10px; width:100%; margin:0; font-family:inherit; font-size:14px; line-height:1.6;';
+        pre.textContent = text;
+        bodyEl.innerHTML = '';
+        bodyEl.appendChild(pre);
+        return;
+      }
+
+      if (isPdf && typeof window.pdfjsLib !== 'undefined') {
+        if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+            'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+        }
+        const parsed = dataUrlToBytes(file.dataUrl);
+        if (!parsed) throw new Error('Dữ liệu PDF không hợp lệ.');
+        const pdf = await window.pdfjsLib.getDocument({ data: parsed.bytes }).promise;
+        if (metaEl) {
+          metaEl.textContent = `${pdf.numPages} trang • ${formatBytes(file.size)} • 👤 ${file.uploaded_by_name || 'Thành viên'}`;
+        }
+        bodyEl.innerHTML = '';
+        const targetWidth = Math.min(840, Math.max(300, (bodyEl.clientWidth || window.innerWidth) - 28));
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+        for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+          if (currentViewerFile !== file) return; // modal closed or switched
+          const page = await pdf.getPage(pageNum);
+          const unscaled = page.getViewport({ scale: 1 });
+          const scale = targetWidth / unscaled.width;
+          const viewport = page.getViewport({ scale });
+
+          const wrap = document.createElement('div');
+          wrap.className = 'doc-viewer-page-wrap';
+
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.floor(viewport.width * dpr);
+          canvas.height = Math.floor(viewport.height * dpr);
+          canvas.style.width = `${Math.floor(viewport.width)}px`;
+          canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+          const ctx = canvas.getContext('2d');
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+          const label = document.createElement('div');
+          label.className = 'doc-viewer-page-label';
+          label.textContent = `Trang ${pageNum} / ${pdf.numPages}`;
+
+          wrap.appendChild(canvas);
+          wrap.appendChild(label);
+          bodyEl.appendChild(wrap);
+
+          await page.render({ canvasContext: ctx, viewport }).promise;
+        }
+        return;
+      }
+
+      bodyEl.innerHTML = '<div class="muted small" style="padding:20px; text-align:center;">Định dạng này không xem trực tiếp được — hãy bấm nút <strong>⬇ Tải</strong> ở góc trên nhé!</div>';
+    } catch (err) {
+      bodyEl.innerHTML = `<div class="alert alert-error" style="margin:12px;">Không thể hiển thị tài liệu: ${escapeHtml(err.message || 'Lỗi đọc file')}</div>`;
+    }
   }
 
   function renderActiveFiles() {
@@ -335,27 +484,14 @@
             window.open(file.externalUrl, '_blank', 'noopener,noreferrer');
             return;
           }
-          const blob = dataUrlToBlob(file.dataUrl);
-          if (!blob) return;
-          const url = URL.createObjectURL(blob);
-          window.open(url, '_blank', 'noopener');
-          setTimeout(() => URL.revokeObjectURL(url), 60000);
+          openDocViewerModal(file);
         });
       }
 
       const dlBtn = row.querySelector('.btn-dl-doc');
       if (dlBtn) {
         dlBtn.addEventListener('click', () => {
-          const blob = dataUrlToBlob(file.dataUrl);
-          if (!blob) return;
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = file.fileName || 'tai-lieu';
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 10000);
+          downloadDocFile(file);
         });
       }
 
@@ -421,6 +557,17 @@
 
     $('btn-open-docs')?.addEventListener('click', openDocsView);
     $('btn-back-from-docs')?.addEventListener('click', () => docState.showView('view-setup'));
+
+    const closeViewer = () => {
+      currentViewerFile = null;
+      $('modal-doc-viewer')?.classList.add('hidden');
+      if ($('doc-viewer-body')) $('doc-viewer-body').innerHTML = '';
+    };
+    $('btn-close-doc-viewer')?.addEventListener('click', closeViewer);
+    $('modal-doc-viewer-backdrop')?.addEventListener('click', closeViewer);
+    $('btn-doc-viewer-download')?.addEventListener('click', () => {
+      if (currentViewerFile) downloadDocFile(currentViewerFile);
+    });
     $('btn-refresh-docs')?.addEventListener('click', () => {
       if (docState.activeFolder) {
         loadActiveFolderFiles();

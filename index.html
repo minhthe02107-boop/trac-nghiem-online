@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Trắc Nghiệm Linh Hoạt — Tự Động Nhận Diện Đáp Án</title>
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=7" />
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" defer></script>
@@ -15,7 +15,7 @@
   <script src="avatar-art-extra.js?v=3" defer></script>
   <script src="avatar.js?v=5" defer></script>
   <script src="parser.js?v=7" defer></script>
-  <script src="docs.js?v=1" defer></script>
+  <script src="docs.js?v=2" defer></script>
   <script src="app.js?v=29" defer></script>
 </head>
 <body>
@@ -767,6 +767,26 @@ D. Hải Phòng</pre>
       </div>
       <div class="modal-footer">
         <button type="button" id="btn-save-avatar" class="btn btn-primary">Lưu Avatar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: BUILT-IN DOCUMENT VIEWER (PDF / IMAGE / TEXT — works in Messenger/Zalo/iOS) -->
+  <div id="modal-doc-viewer" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="doc-viewer-title">
+    <div class="modal-backdrop" id="modal-doc-viewer-backdrop"></div>
+    <div class="modal-dialog doc-viewer-dialog">
+      <div class="modal-header" style="padding:12px 16px;">
+        <div style="min-width:0;">
+          <h3 id="doc-viewer-title" style="margin:0; font-size:16px; word-break:break-word;">📄 Xem tài liệu</h3>
+          <p id="doc-viewer-meta" class="muted small" style="margin:2px 0 0;"></p>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+          <button type="button" id="btn-doc-viewer-download" class="btn btn-primary btn-sm">⬇ Tải</button>
+          <button type="button" id="btn-close-doc-viewer" class="btn btn-ghost btn-sm">✕</button>
+        </div>
+      </div>
+      <div id="doc-viewer-body" class="doc-viewer-body">
+        <div class="muted small" style="padding:20px; text-align:center;">Đang tải nội dung tài liệu...</div>
       </div>
     </div>
   </div>
